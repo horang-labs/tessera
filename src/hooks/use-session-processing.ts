@@ -71,7 +71,10 @@ export function useAnySessionProcessing(
 interface SessionProcessingSummary {
   hasProcessingSession: boolean;
   hasTerminalProcessingSession: boolean;
-  /** Strongest `/goal` state among the PTY sessions (active wins over paused). */
+  /**
+   * Strongest `/goal` state among the PTY sessions (active wins). An ended goal
+   * is reported only while its own session is unread.
+   */
   terminalGoal: TerminalGoalIndicator;
 }
 
@@ -81,6 +84,8 @@ interface SessionProcessingSummary {
  */
 export function useSessionProcessingSummary(
   sessions: readonly SessionKindTarget[],
+  /** The session the user is looking at: its unread state does not count. */
+  unreadExcludeSessionId?: string | null,
 ): SessionProcessingSummary {
   const { guiIds, terminalIds } = useSessionKindGroups(sessions);
   const hasGuiTurnInFlight = useChatStore(useCallback(
@@ -96,7 +101,7 @@ export function useSessionProcessingSummary(
     [terminalIds],
   ));
 
-  const terminalGoal = useAnyTerminalGoalIndicator(terminalIds);
+  const terminalGoal = useAnyTerminalGoalIndicator(terminalIds, unreadExcludeSessionId);
 
   return {
     hasProcessingSession:

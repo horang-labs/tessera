@@ -700,7 +700,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
     hasProcessingSession,
     hasTerminalProcessingSession,
     terminalGoal,
-  } = useSessionProcessingSummary(task.sessions);
+  } = useSessionProcessingSummary(task.sessions, activeSessionId);
   const taskGoalSessionIds = useMemo(() => task.sessions.map((s) => s.id), [task.sessions]);
   const hasActiveGoal = useHasActiveGoalObjective(taskGoalSessionIds);
   const hasAwaitingUserSession = useAnySessionAwaitingUser(task.sessions);

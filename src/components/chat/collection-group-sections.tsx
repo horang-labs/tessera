@@ -936,7 +936,7 @@ export function TaskItemRow({
     hasProcessingSession,
     hasTerminalProcessingSession,
     terminalGoal,
-  } = useSessionProcessingSummary(task.sessions);
+  } = useSessionProcessingSummary(task.sessions, activeSessionId);
   const hasAwaitingUserSession = useAnySessionAwaitingUser(task.sessions);
   const hasCanonicalUnreadSession = useAnyProjectViewSessionUnread(
     taskSessionIds,
