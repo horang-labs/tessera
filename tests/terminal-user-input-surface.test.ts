@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Terminal } from '@xterm/headless';
 import {
   getTerminalSurface,
   type TerminalSurface,
@@ -81,5 +82,47 @@ test('user paste uses the exact surface paste path and notifies only after deliv
     Reflect.set(first, 'terminal', null);
     first.dispose({ detach: false });
     second.dispose({ detach: false });
+  }
+});
+
+test('phone jump follows the visible Claude hint on its own surface', async () => {
+  const surface = getTerminalSurface({
+    registryKey: 'phone-jump-peek',
+    terminalId: 'phone-jump',
+    theme: getTerminalTheme(true),
+    appearanceMode: 'dark',
+    fontSize: 14,
+    launch: { providerId: 'claude-code', sessionId: 'session' },
+  });
+  const terminal = new Terminal({ cols: 60, rows: 8, allowProposedApi: true });
+  const write = (data: string) => new Promise<void>((done) => terminal.write(data, done));
+  const hint = 'Jump to bottom (ctrl+End) ↓';
+  const original = wsClient.sendTerminalInput;
+  const sent: string[] = [];
+  try {
+    Reflect.set(surface, 'attachedConnectionGeneration', 1);
+    Reflect.set(surface, 'state', { ...surface.getSnapshot(), status: 'running' });
+    Reflect.set(surface, 'terminal', terminal);
+    await write('quoted ' + hint);
+    surface.setKeyboardOwner('input-bar');
+    assert.equal(surface.getSnapshot().isAtBottom, true);
+    await write('\x1b[2K\r ▸ 6 \x1b[7m' + hint + '\x1b[0m');
+    surface.setKeyboardOwner('xterm');
+    surface.setKeyboardOwner('input-bar');
+    assert.equal(surface.getSnapshot().isAtBottom, false);
+    wsClient.sendTerminalInput = (_, id, data) => {
+      assert.equal(id, surface.surfaceId);
+      sent.push(data);
+      return true;
+    };
+    surface.scrollToBottom();
+    await write('\x1b[2K\rCurrent prompt');
+    surface.scrollToBottom();
+    assert.deepEqual(sent, ['\x1b[1;5F']);
+  } finally {
+    wsClient.sendTerminalInput = original;
+    terminal.dispose();
+    Reflect.set(surface, 'terminal', null);
+    surface.dispose({ detach: false });
   }
 });
