@@ -537,7 +537,8 @@ export function TerminalPanel({
           <ScrollToBottomButton
             telemetryTarget={{ control: 'terminal.scroll_bottom', surface: 'terminal' }}
             onClick={() => surface.scrollToBottom()}
-            title={t('chat.scrollToBottom')}
+            title={t('chat.terminalInputBar.jumpToBottom')}
+            showLabel={isPhoneViewport}
             testId="terminal-scroll-to-bottom-button"
           />
         )}

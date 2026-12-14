@@ -705,6 +705,7 @@ export const ja: I18nMessages = {
     terminalComposerBlockedLabel: 'ターミナルが応答を待機中 \u2014 ターミナルで答えてください',
     terminalSendFailed: '送信先のターミナルが実行されていません',
     terminalInputBar: {
+      jumpToBottom: '一番下へ移動',
       label: 'ターミナル入力',
       placeholder: 'ターミナルに入力',
       send: 'ターミナルに送る',
