@@ -18,6 +18,7 @@ export function createDatabaseControlSessionRenamer(options: {
   return {
     async rename(sessionId, title) {
       const userId = await requireUserId();
+      const previousTitle = dbSessions.getSession(sessionId)?.title;
       try {
         await sessionOrchestrator.renameSession(userId, sessionId, title);
       } catch (error) {
@@ -33,11 +34,15 @@ export function createDatabaseControlSessionRenamer(options: {
         throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'The Session could not be renamed.', 500, { sessionId });
       }
       const row = dbSessions.getSession(sessionId);
+      const titleChange = previousTitle !== undefined && row && row.title !== previousTitle
+        ? { previousTitle, title: row.title, source: 'agent' as const }
+        : undefined;
       broadcastSessionMutation(userId, {
         kind: 'updated',
         projectId: row?.project_id,
         sessionId,
         taskId: row?.task_id ?? undefined,
+        ...(titleChange && { titleChange }),
       });
     },
   };

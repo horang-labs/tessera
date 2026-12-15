@@ -819,6 +819,7 @@ export const zh: I18nMessages = {
     sessionClosed: '会话已关闭',
     sessionDeleted: '会话已删除',
     sessionRenamed: '会话已重命名',
+    sessionTitleChanged: '标题已更改',
     titleGenerated: '标题已生成',
     noConversationYet: '请先开始对话',
     projectRemoved: '项目已从侧栏移除',

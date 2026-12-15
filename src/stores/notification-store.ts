@@ -56,6 +56,16 @@ export interface ActionToast {
   type: ActionToastType;
   timestamp: number;
   action?: { label: string; onClick: () => void };
+  /** Set for toasts announcing an agent-made session title change (merged per session). */
+  sessionTitleChange?: SessionTitleChangeToast;
+}
+
+export interface SessionTitleChangeToast {
+  sessionId: string;
+  /** Short name that tells sessions apart (e.g. its project), when known. */
+  label?: string;
+  previousTitle: string;
+  title: string;
 }
 
 interface NotificationState {
@@ -81,6 +91,11 @@ interface NotificationState {
   showToast: (message: string, type?: ActionToastType) => void;
   showToastWithAction: (message: string, type: ActionToastType, action: { label: string; onClick: () => void }) => void;
   dismissActionToast: (id: string) => void;
+  /**
+   * Announce an agent-made title change. Consecutive changes of one session fold into a
+   * single toast that keeps the first previous title; a change back to it removes the toast.
+   */
+  showSessionTitleChangeToast: (change: SessionTitleChangeToast) => void;
 
   // Computed
   getUnreadCount: () => number;
@@ -185,6 +200,36 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),
     })),
+
+  showSessionTitleChangeToast: (change) =>
+    set((state) => {
+      const existing = state.toasts.find((t) => t.sessionTitleChange?.sessionId === change.sessionId);
+      if (!existing) {
+        return {
+          toasts: [...state.toasts, {
+            id: uuidv4(),
+            message: `${change.previousTitle} → ${change.title}`,
+            type: 'info',
+            timestamp: Date.now(),
+            sessionTitleChange: change,
+          }],
+        };
+      }
+      const previousTitle = existing.sessionTitleChange!.previousTitle;
+      if (previousTitle === change.title) {
+        return { toasts: state.toasts.filter((t) => t.id !== existing.id) };
+      }
+      return {
+        toasts: state.toasts.map((t) => t.id === existing.id
+          ? {
+              ...t,
+              message: `${previousTitle} → ${change.title}`,
+              timestamp: Date.now(),
+              sessionTitleChange: { ...change, previousTitle },
+            }
+          : t),
+      };
+    }),
 
   getUnreadCount: () => {
     return get().notifications.filter((n) => !n.read).length;

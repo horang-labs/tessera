@@ -54,3 +54,11 @@ export async function requestSessionRename(
     console.error('Rename session error:', err);
   }
 }
+
+/** Undo an agent-made title change by renaming the Session back through the normal path. */
+export function revertSessionTitleChange(
+  change: { sessionId: string; previousTitle: string },
+  t: Translate,
+): Promise<void> {
+  return requestSessionRename(change.sessionId, change.previousTitle, t);
+}

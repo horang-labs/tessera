@@ -526,6 +526,14 @@ export function handleIncomingServerMessage({
       if (msg.sessionId && msg.archived !== undefined) {
         projectViewWorkspaceState.applySessionArchiveMutation(msg.sessionId, msg.archived);
       }
+      if (msg.sessionId && msg.titleChange?.source === 'agent') {
+        useNotificationStore.getState().showSessionTitleChangeToast({
+          sessionId: msg.sessionId,
+          label: sessionStore.projects.find((p) => p.sessions.some((s) => s.id === msg.sessionId))?.displayName,
+          previousTitle: msg.titleChange.previousTitle,
+          title: msg.titleChange.title,
+        });
+      }
       void refreshProjectViewWorkspaceMutation(msg);
       return { wasReconnect };
 

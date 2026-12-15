@@ -37,7 +37,13 @@ export function accessSessionProgress(sessionId: string, userId: string, patch?:
   });
   const { row, ...data } = result;
   if (data.title !== row.title) {
-    broadcastSessionMutation(userId, { kind: 'updated', sessionId, projectId: row.project_id, taskId: row.task_id ?? undefined });
+    broadcastSessionMutation(userId, {
+      kind: 'updated',
+      sessionId,
+      projectId: row.project_id,
+      taskId: row.task_id ?? undefined,
+      titleChange: { previousTitle: row.title, title: data.title, source: 'agent' },
+    });
   }
   return data;
 }
