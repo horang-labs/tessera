@@ -755,7 +755,7 @@ export class OpenCodeProtocolParser {
       },
       {
         serverMessage: null,
-        sideEffect: { type: 'auto_generate_title' },
+        sideEffect: { type: 'translate_assistant_message' },
       },
     );
 

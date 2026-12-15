@@ -357,6 +357,7 @@ export const KanbanChatCard = memo(function KanbanChatCard({
         } : undefined}
         data-testid="kanban-card"
         data-card-type="chat"
+        data-summary-session={session.id}
         data-session-id={session.id}
         title={stripeLabel ?? undefined}
       >
@@ -947,6 +948,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
         data-testid="kanban-card"
         data-card-type="task"
         data-task-id={task.id}
+        data-summary-session={task.sessions.length === 1 ? primarySessionId : undefined}
         data-session-id={primarySessionId}
         data-pr-mismatch={prMismatch ?? undefined}
         title={stripeLabel ?? undefined}
@@ -1415,6 +1417,7 @@ function KanbanSubSessionItem({
               : 'text-(--text-secondary) hover:bg-(--sidebar-hover)',
         )}
         data-session-tab-state={tabState}
+        data-summary-session={session.id}
         data-session-id={session.id}
         data-testid={`kanban-sub-session-${session.id}`}
         data-drop-position={reorder?.indicatorFor(session.id) ?? undefined}
