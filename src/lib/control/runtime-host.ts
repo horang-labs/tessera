@@ -1,3 +1,4 @@
+import { terminalManager } from '@/lib/terminal/shared-terminal-manager';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -76,6 +77,8 @@ export async function startControlRuntimeHost(
     });
     requestHandler = createControlHttpHandler({
       descriptor: descriptorHandle.descriptor,
+      showWorkspaceVideo: async (sessionId, surfaceId, path) =>
+        terminalManager.showWorkspaceVideo(sessionId, await requireUserId(), surfaceId, path),
       captureTelemetry: async ({ operation, result }) => {
         const userId = await requireUserId();
         const settings = await SettingsManager.load(userId, { silent: true });

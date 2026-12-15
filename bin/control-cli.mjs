@@ -159,6 +159,7 @@ export function controlUsage() {
   tessera session create --worktree <worktree-id> --provider <provider-id> [--title <title>] [--model <model>] [--effort <level>] [--fast | --no-fast] [--json]
   tessera session start <session-id> (--prompt <text> | --prompt-file <path|-> | --no-prompt) [--allow-preparation-failure] [--json]
   tessera session launch --worktree <worktree-id> --provider <provider-id> (--prompt <text> | --prompt-file <path|-> | --no-prompt) [--title <title>] [--model <model>] [--effort <level>] [--fast | --no-fast] [--allow-preparation-failure] [--json]
+  tessera session open-video <surface-id> <workspace-relative.mp4> [--json]
   tessera session read <session-id> [--json]
   tessera session wait <session-id> --for <running|turn-complete|input-required|runtime-exit> [--timeout <seconds>] [--json]
   tessera session prompt <session-id> (--text <text> | --file <path|->) [--json]
@@ -218,6 +219,11 @@ function parseControlInvocation(argv, env) {
 
   if (!descriptorPath) {
     throw new Error('No Tessera Control runtime was selected.');
+  }
+
+  if (commandArgs.length === 4 && commandArgs[0] === 'session' && commandArgs[1] === 'open-video') {
+    return { descriptorPath, kind: 'session-open-video',
+      requestPath: '/__tessera/control/v1/open-video', requestBody: { surfaceId: commandArgs[2], path: commandArgs[3] } };
   }
 
   if (commandArgs.length === 1 && commandArgs[0] === 'status') {

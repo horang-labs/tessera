@@ -1,6 +1,6 @@
 ---
 name: tessera-cli
-description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, or stop a live runtime.
+description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, stop a live runtime, or show a workspace video to the user who asked to watch it.
 ---
 
 # Tessera CLI
@@ -18,6 +18,10 @@ Use Tessera's injected CLI only as a low-level resource-control interface. Keep 
 ```
 
 Use structured `data` and `error` objects instead of scraping human-readable output. Use the bridge's version-matched `--help` at the relevant command level when syntax is unclear; do not infer unsupported flags or rely on this skill as an exhaustive command reference. Never search for runtime descriptors, endpoints, ports, or credentials.
+
+## Open a video for the user
+
+When a user request contains a Tessera video surface ID, find the requested MP4 first. Ask which file they meant if ambiguous. Use `"$TESSERA_CLI_COMMAND" session open-video "<surface-id-from-request>" "relative/path.mp4" --json` with a path relative to the session workspace. The phone that submitted the PTY prompt receives the player. On INPUT_NOT_ACCEPTED ask the user to reopen the panel and repeat the request. For a desktop request without a video surface ID use the usual desktop player.
 
 ## Select resources safely
 
