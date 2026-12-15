@@ -19,7 +19,7 @@ description: Tessera에서 Claude Code나 Codex가 작업하는 동안 현재 �
 
 | 필드 | 적을 내용 |
 |---|---|
-| `title` | 다른 세션과 구분되는 작업 대상과 핵심 증상 또는 결론. 기존 제목으로 충분하면 유지한다. `titlePinned`가 참이면 사용자가 정한 제목을 보존한다. |
+| `title` | 다른 세션과 구분되는 작업 대상과 핵심 증상 또는 결론. 기존 제목으로 충분하면 유지한다. `titlePinned`가 참이면 사용자가 정한 제목을 보존한다. 이때 progress update의 `title`은 무시되고 `ok`만 돌아온다. |
 | `purpose` | 사용자가 얻으려던 결과 |
 | `progress` | 현재까지 확인한 핵심 사실과 실제로 끝낸 작업. 패치를 적용한 것과 테스트가 통과한 것을 구분한다. |
 | `stage` | 지금 어디까지 왔는지 드러나는 상태. 예를 들면 ‘원인 확인, 재현 테스트 작성 중’ |
@@ -34,6 +34,12 @@ description: Tessera에서 Claude Code나 Codex가 작업하는 동안 현재 �
   --set 'progress=검색 결과에 같은 ID가 두 번 추가되는 원인을 확인하고 패치를 적용함' \
   --set 'stage=검증 대기' \
   --set 'remaining=같은 이름의 항목 두 개로 회귀 테스트 실행' --json
+```
+
+사용자가 제목을 바꾸라고 하면 `titlePinned`와 상관없이 `session rename`으로 바꾼다. 세션 ID는 `session progress get` 응답의 `sessionId`다. 바꾼 뒤 `session progress get`으로 제목이 실제로 바뀌었는지 확인한다.
+
+```sh
+"$TESSERA_CLI_COMMAND" session rename <sessionId> '새 제목' --json
 ```
 
 테스트까지 통과하면 결과를 기록하면서 `--set 'remaining='`으로 남은 일을 비울 수 있다. PowerShell에서는 `& $env:TESSERA_CLI_COMMAND`로 같은 명령을 실행한다. 저장 여부는 응답의 `ok`로 확인한다. CLI를 사용할 수 없는 환경에서는 원래 작업을 계속한다.
