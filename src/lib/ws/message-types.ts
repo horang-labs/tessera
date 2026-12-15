@@ -465,6 +465,7 @@ export type AppServerMessage =
       seq: number;
       data: string;
     }
+  | { type: 'terminal_video'; sessionId: string; terminalId: string; surfaceId: string; path: string }
   | {
       type: 'terminal_exit';
       terminalId: string;

@@ -2775,6 +2775,19 @@ export class TerminalManager {
     return true;
   }
 
+  showWorkspaceVideo(sessionId: string, userId: string, surfaceId: string, path: string): boolean {
+    const terminalId = this.sessionBindings.get(this.getSessionKey(userId, sessionId));
+    const runtime = terminalId ? this.getOwnedTerminal(terminalId, userId) : null;
+    if (!runtime || runtime.ended || runtime.closing || runtime.sessionId !== sessionId) return false;
+    const targets = [...runtime.subscribers.values()].filter((subscriber) => subscriber.surfaceId === surfaceId);
+    if (targets.length !== 1) return false;
+    const [target] = targets;
+    this.sendToConnection(target.connectionId, {
+      type: 'terminal_video', terminalId: runtime.terminalId, sessionId, surfaceId: target.surfaceId, path,
+    });
+    return true;
+  }
+
   private requireLiveSessionRuntime(sessionId: string, userId: string): TerminalRuntime {
     const terminalId = this.sessionBindings.get(this.getSessionKey(userId, sessionId));
     const runtime = terminalId ? this.getOwnedTerminal(terminalId, userId) : null;

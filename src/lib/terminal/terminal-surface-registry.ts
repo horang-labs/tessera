@@ -87,6 +87,7 @@ import { subscribeSessionRestart } from '@/lib/session/session-restart-lifecycle
 export type TerminalSurfaceStatus = 'starting' | 'running' | 'exited' | 'error';
 
 export interface TerminalSurfaceSnapshot {
+  video?: { path: string; sessionId: string };
   status: TerminalSurfaceStatus;
   subtitle: string;
   isAtBottom: boolean;
@@ -1334,6 +1335,12 @@ export class TerminalSurface {
     }
 
     if (!('surfaceId' in message) || message.surfaceId !== this.surfaceId) return;
+
+    if (message.type === 'terminal_video') {
+      this.state = { ...this.state, video: { path: message.path, sessionId: message.sessionId } };
+      this.notifyListeners();
+      return;
+    }
 
     if (message.type === 'terminal_started') {
       this.actualTerminalId = message.terminalId;

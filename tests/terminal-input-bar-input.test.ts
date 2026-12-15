@@ -72,3 +72,13 @@ test('nothing is sent for text that is empty or only whitespace', () => {
   assert.equal(terminalInputBarTextPayload(''), null);
   assert.equal(terminalInputBarTextPayload('  \n\t '), null);
 });
+
+test('a phone attaches its own video destination only to playback requests', () => {
+  assert.equal(terminalInputBarTextPayload('A 영상 열어봐', 'phone-panel'),
+    '\x1b[200~A 영상 열어봐 [Tessera video surface: phone-panel]\x1b[201~');
+  assert.equal(terminalInputBarTextPayload('A 영상 분석해줘', 'phone-panel'),
+    '\x1b[200~A 영상 분석해줘\x1b[201~');
+  for (const command of ['git show HEAD:movie.mp4', '!ffplay a.mp4', '/help video playback']) {
+    assert.equal(terminalInputBarTextPayload(command, 'phone-panel'), terminalInputBarTextPayload(command));
+  }
+});

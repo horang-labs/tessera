@@ -58,6 +58,7 @@ interface ControlFailureEnvelope {
 }
 
 export function createControlHttpHandler(options: {
+  showWorkspaceVideo?: (sessionId: string, surfaceId: string, path: string) => Promise<boolean>;
   descriptor: RuntimeDescriptor;
   service: ControlService;
   captureTelemetry?: (record: ControlTelemetryRecord) => void | Promise<void>;
@@ -132,6 +133,22 @@ export function createControlHttpHandler(options: {
 
     const context = callerContext(request);
     try {
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/open-video`) {
+        requireMethod(request, 'POST');
+        const { surfaceId, path } = await readJsonObject(request);
+        if (typeof surfaceId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(surfaceId)) {
+          throw new ControlOperationError('INVALID_USAGE', 'Expected the video surface from the user request.', 400);
+        }
+        if (typeof path !== 'string' || path.length > 4096 || !/\.mp4$/i.test(path)
+          || /^[A-Za-z]:|^[\\/]|[\x00-\x1f]/.test(path) || path.split(/[\\/]/).includes('..')) {
+          throw new ControlOperationError('INVALID_USAGE', 'Expected a workspace-relative MP4 path.', 400);
+        }
+        if (!context.sessionId || !await options.showWorkspaceVideo?.(context.sessionId, surfaceId, path)) {
+          throw new ControlOperationError('INPUT_NOT_ACCEPTED', 'No attached phone submitted the current prompt.', 409);
+        }
+        writeSuccess(response, { requested: true });
+        return true;
+      }
       if (pathname === `${CONTROL_ROUTE_PREFIX}/status`) {
         requireMethod(request, 'GET');
         writeSuccess(response, await service.status(context));

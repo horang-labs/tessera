@@ -2187,3 +2187,19 @@ test('closing Peek during a chat submission retains its preview-created runtime'
   assert.equal(spawned[0].killCount, 0);
   await manager.close('terminal-a', 'user-a');
 });
+
+test('workspace video goes only to the attached phone that submitted input', async () => {
+  const recipients: string[] = [];
+  const manager = new TerminalManager((connection, message) => {
+    if (message.type === 'terminal_video') recipients.push(connection);
+  }, async () => createFactory([]));
+  await manager.create(createOptions({}));
+  await manager.create(createOptions({ connectionId: 'desktop', surfaceId: 'desktop-panel' }));
+  manager.write('terminal-a', 'user-a', 'connection-a', 'surface-a', '\r');
+  manager.write('terminal-a', 'user-a', 'desktop', 'desktop-panel', '\r');
+  assert.equal(manager.showWorkspaceVideo('session-a', 'user-a', 'surface-a', 'a.mp4'), true);
+  assert.deepEqual(recipients, ['connection-a']);
+  manager.detach('terminal-a', 'user-a', 'connection-a', 'surface-a');
+  assert.equal(manager.showWorkspaceVideo('session-a', 'user-a', 'surface-a', 'a.mp4'), false);
+  await manager.close('terminal-a', 'user-a');
+});

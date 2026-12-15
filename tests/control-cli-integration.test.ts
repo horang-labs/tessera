@@ -66,6 +66,18 @@ test('the CLI stays pinned to one of two distinguishable runtimes and their Proj
     assert.equal(JSON.parse(statusTwo.stdout).data.instanceId, runtimeTwo.descriptor.descriptor.runtimeId);
     assert.notEqual(JSON.parse(statusOne.stdout).data.instanceId, JSON.parse(statusTwo.stdout).data.instanceId);
 
+    const videoArgs = ['session', 'open-video', 'phone-panel', '편집본/A 영상.mp4', '--json',
+      '--control-descriptor', runtimeOne.descriptor.path];
+    const caller = { TESSERA_SESSION_ID: 'phone-session' };
+    assert.equal((await runCli(videoArgs, caller)).code, 0);
+    assert.deepEqual(runtimeOne.sessionControls, [{
+      sessionId: 'phone-session', kind: 'open-video',
+      value: { surfaceId: 'phone-panel', path: '편집본/A 영상.mp4' },
+    }]);
+    videoArgs[3] = '../private.mp4';
+    assert.equal((await runCli(videoArgs, caller)).code, 1);
+    assert.equal(runtimeOne.sessionControls.length, 1);
+
     const listOne = await runCli([
       'project', 'list', '--json', '--control-descriptor', runtimeOne.descriptor.path,
     ]);
@@ -1098,7 +1110,14 @@ async function startRuntime(
     },
   };
   const service = createControlService(serviceOptions as Parameters<typeof createControlService>[0]);
-  requestHandler = createControlHttpHandler({ descriptor: descriptor.descriptor, service });
+  requestHandler = createControlHttpHandler({
+    descriptor: descriptor.descriptor,
+    service,
+    showWorkspaceVideo: async (sessionId, surfaceId, path) => {
+      sessionControls.push({ sessionId, kind: 'open-video', value: { surfaceId, path } });
+      return true;
+    },
+  });
 
   return {
     descriptor,
