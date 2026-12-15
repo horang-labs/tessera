@@ -7,7 +7,6 @@ import {
   markOpenCodeTerminalSession,
 } from '@/lib/db/sessions';
 import { sessionHistory } from '@/lib/session-history';
-import { maybeAutoGenerateProtocolTitle } from './protocol-adapter-auto-title';
 import logger from '@/lib/logger';
 import { terminalManager } from '@/lib/terminal/shared-terminal-manager';
 import { refreshSessionDiffStateInBackground } from '@/lib/git/session-diff-refresh';
@@ -54,10 +53,6 @@ const MAX_BODY_BYTES = 1_000_000;
  * read is incremental and normally finishes in milliseconds.
  */
 const GOAL_STOP_READ_TIMEOUT_MS = 800;
-
-// 터미널 세션 자동 타이틀을 세션당 1회만 발화하기 위한 가드(서버 프로세스 수명).
-// has_custom_title 체크와 이중으로 재생성을 막는다.
-const terminalAutoTitleTriggered = new Set<string>();
 
 export type TerminalSessionStatus = 'running' | 'completed' | 'input_required' | 'idle';
 
@@ -469,7 +464,7 @@ export async function handleHookRequest(req: IncomingMessage, res: ServerRespons
       terminalManager.refreshAppearanceRestartAvailability(sessionId, entry.userId);
     }
     // 첫 프롬프트에서 동기 로컬 제목을 즉시 적용한다. 같은 프롬프트를 history에도
-    // 기록해 사용자가 AI 개선을 켠 경우 Stop 시점의 선택적 생성 입력으로 활용한다.
+    // 기록해 수동 제목 생성과 이전 대화 미리보기에 활용한다.
     if (event === 'UserPromptSubmit' && sessionId && (!isCodex || codexOrigin === 'lead')) {
       const prompt = readString(payload.prompt);
       if (prompt) {
@@ -487,16 +482,15 @@ export async function handleHookRequest(req: IncomingMessage, res: ServerRespons
         }
       }
     }
-    // 실제 턴 완료 시 선택적 AI 제목과 Git 상태를 확정한다. Claude는 lead Stop 뒤에도
+    // 실제 턴 완료 시 마지막 답변을 기록하고 Git 상태를 갱신한다. Claude는 lead Stop 뒤에도
     // background child가 실행될 수 있으므로 mapped 상태를 완료 경계로 사용한다.
     if (turnCompleted && sessionId) {
       refreshSessionDiffStateInBackground(sessionId, entry.userId, 'terminal lifecycle completion');
-      maybeAutoGenerateProtocolTitle({
-        autoTitleTriggered: terminalAutoTitleTriggered,
-        sendAppMessage: (uid, m) => wsServer.sendToUser(uid, m),
-        sessionId,
-        userId: entry.userId,
-      });
+      const answer = readString(payload.last_assistant_message);
+      if (answer) {
+        sessionHistory.recordServerMessage(sessionId, { type: 'message', role: 'assistant', content: answer });
+        sessionHistory.flushSession(sessionId);
+      }
     }
     if (mapped && sessionId) {
       publishSessionState(entry, sessionId, event, mapped);

@@ -8,6 +8,9 @@ import { getSession, mapSessionRowToApi } from '@/lib/db/sessions';
 import { broadcastSessionMutation, getOriginClientIdFromRequest } from '@/lib/ws/mutation-broadcast';
 import { toLinkedWorktreeSession } from '@/lib/worktrees/linked-worktree-presentation';
 import type { UnifiedSession } from '@/types/chat';
+import { readSummaryExcerpt } from '@/lib/session/summary-excerpt';
+import { sessionHistory } from '@/lib/session-history';
+import { historyEnd, summaryRow } from '@/lib/session/session-summary';
 import logger from '@/lib/logger';
 import {
   isSessionOperationConflictError,
@@ -41,6 +44,19 @@ export async function GET(
       { error: 'Session not found', code: 'SESSION_NOT_FOUND' },
       { status: 404 },
     );
+  }
+
+  if (request.nextUrl.searchParams.get('view') === 'summary') {
+    const saved = summaryRow(sessionId);
+    let excerpts: string[] | undefined;
+    if (!saved?.card) {
+      const end = historyEnd(sessionId, false);
+      if (end) {
+        const { messages } = await readSummaryExcerpt(sessionHistory.getHistoryPath(sessionId), 0, end);
+        excerpts = messages.slice(-2).map(text => text.slice(text.indexOf(': ') + 2));
+      }
+    }
+    return NextResponse.json({ excerpts, card: saved?.card ? JSON.parse(saved.card) : null });
   }
 
   const activeSessionIds = getActiveSessionIds(auth.userId);

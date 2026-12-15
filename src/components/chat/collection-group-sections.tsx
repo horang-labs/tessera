@@ -675,7 +675,8 @@ function SubSessionRow({
         event.stopPropagation();
         onContextMenu?.(event, 'chat', sess.id, collectionId, true);
       }}
-      data-session-id={sess.id}
+      data-summary-session={sess.id}
+        data-session-id={sess.id}
       data-session-range-id={sess.id}
       data-testid={`collection-subsession-${sess.id}`}
       data-drop-position={dropPosition ?? undefined}
@@ -1140,6 +1141,7 @@ export function TaskItemRow({
           event.preventDefault();
           onContextMenu(event, 'task', task.id, task.collectionId ?? null);
         }}
+        data-summary-session={task.sessions.length === 1 ? task.sessions[0]?.id : undefined}
         data-session-id={task.sessions[0]?.id}
         // Only a composite row stands for its Session; an expanded header
         // selects the Worktree and its Sessions are the rows below it.
@@ -1570,6 +1572,7 @@ export function ChatItemRow({
           event.preventDefault();
           onContextMenu(event, 'chat', session.id, session.collectionId ?? null);
         }}
+        data-summary-session={session.id}
         data-session-id={session.id}
         data-session-range-id={session.id}
         data-item-id={session.id}

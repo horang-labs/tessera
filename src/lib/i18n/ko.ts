@@ -181,7 +181,14 @@ export const ko: I18nMessages = {
     sound: '사운드',
     toast: '토스트 알림',
     aiTitleRefinement: 'AI 제목 개선',
-    aiTitleRefinementDesc: '즉시 생성된 로컬 제목을 첫 응답 후 AI 제목으로 바꿉니다',
+    summary_purpose: '작업 목적',
+    summary_progress: '확인한 내용',
+    summary_stage: '현재 단계',
+    summary_remaining: '남은 일',
+    summary_sampled: '발췌 기준',
+    summary_running: '현재 응답 중',
+    summary_empty: '아직 저장된 요약이 없습니다',
+    aiTitleRefinementDesc: 'Tessera CLI가 켜져 있으면 새로 시작하는 Claude Code와 Codex가 주요 진행 상황과 제목을 기록합니다',
     translate: {
       title: '번역',
       enabled: '자동 번역',
@@ -707,6 +714,7 @@ export const ko: I18nMessages = {
     terminalComposerBlockedLabel: '터미널이 응답을 기다리는 중 \u2014 터미널에서 답하세요',
     terminalSendFailed: '전송할 터미널이 실행 중이 아닙니다',
     terminalInputBar: {
+      jumpToBottom: '맨 아래로 이동',
       label: '터미널 입력',
       placeholder: '터미널에 입력',
       send: '터미널로 보내기',

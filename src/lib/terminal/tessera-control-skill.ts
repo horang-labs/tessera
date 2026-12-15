@@ -1,6 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const PROGRESS_SKILL = 'tessera-session-progress';
+export const PROGRESS_INSTRUCTIONS = 'Use the tessera-session-progress skill (Claude plugin name tessera:tessera-session-progress) to update this Session title and progress via the injected Tessera CLI. Record the initial goal, meaningful milestones, verified outcomes and blockers before handing back. Skip unchanged updates. Only the lead agent writes the card.';
+
+function progressMarkdown(env: NodeJS.ProcessEnv) {
+  const root = path.dirname(resolveBundledTesseraControlSkillDir(env));
+  return fs.readFileSync(path.join(root, PROGRESS_SKILL, 'SKILL.md'), 'utf8');
+}
+
 export const TESSERA_CONTROL_SKILL_NAME = 'tessera-cli';
 
 export interface TesseraControlSkillMetadata {
@@ -57,6 +65,7 @@ export function readBundledTesseraControlSkillMetadata(
 export function materializeTesseraControlSkill(
   skillsDir: string,
   env: NodeJS.ProcessEnv = process.env,
+  progress = false,
 ): string {
   const targetDir = path.join(skillsDir, TESSERA_CONTROL_SKILL_NAME);
   fs.rmSync(targetDir, { recursive: true, force: true });
@@ -65,12 +74,18 @@ export function materializeTesseraControlSkill(
     fs.mkdirSync(path.dirname(targetPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(targetPath, file.content, { mode: 0o600 });
   }
+  if (progress) {
+    const dir = path.join(skillsDir, PROGRESS_SKILL);
+    fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), progressMarkdown(env), { mode: 0o600, flag: 'wx' });
+  }
   return targetDir;
 }
 
 export function buildPosixTesseraControlSkillMaterialization(
   skillsDirectoryVariable: string,
   env: NodeJS.ProcessEnv = process.env,
+  progress = false,
 ): string[] {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(skillsDirectoryVariable)) {
     throw new Error('Invalid POSIX skills directory variable');
@@ -90,6 +105,15 @@ export function buildPosixTesseraControlSkillMaterialization(
       + ` | base64 -d > "$tessera_skill_dir/${file.relativePath}"`,
     );
     lines.push(`chmod 600 "$tessera_skill_dir/${file.relativePath}"`);
+  }
+  if (progress) {
+    const encoded = Buffer.from(progressMarkdown(env)).toString('base64');
+    lines.push(
+      `progress_dir="$${skillsDirectoryVariable}/${PROGRESS_SKILL}"`,
+      'mkdir -m 700 "$progress_dir"',
+      `printf '%s' '${encoded}' | base64 -d > "$progress_dir/SKILL.md"`,
+      'chmod 600 "$progress_dir/SKILL.md"',
+    );
   }
   return lines;
 }

@@ -35,6 +35,27 @@ interface TestRuntime {
   close(): Promise<void>;
 }
 
+test('session progress uses the injected caller and round trips a partial update', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-progress-'));
+  const runtime = await startRuntime(root, 'progress', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
+  const invoke = (args: string[], id = 'caller') => runCli(
+    ['session', 'progress', ...args, '--json', '--control-descriptor', runtime.descriptor.path],
+    { TESSERA_SESSION_ID: id },
+  );
+  try {
+    const saved = await invoke(['update', '--set', 'progress=검증 통과', '--set', 'remaining=']);
+    assert.equal(saved.code, 0, saved.stdout);
+    assert.equal(JSON.parse(saved.stdout).data.card.progress, '검증 통과');
+    assert.equal(JSON.parse(saved.stdout).data.sessionId, 'caller');
+    assert.equal(JSON.parse((await invoke(['get'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(JSON.parse((await invoke(['update', '--set', 'stage=\x1b[2J'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal((await invoke(['update', '--set', 'title=a', '--set', 'title=b'])).code, 2);
+  } finally {
+    await runtime.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the CLI stays pinned to one of two distinguishable runtimes and their Projects', async () => {
   const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-cli-'));
   const runtimeOne = await startRuntime(testRoot, 'one', {
@@ -942,6 +963,12 @@ async function startRuntime(
     runtimeDirectory: path.join(testRoot, label),
   });
   const serviceOptions = {
+    sessionProgress: async (sessionId: string, fields?: import('../src/lib/control/service').SessionProgressPatch) => ({
+      sessionId, title: 'Pinned', titlePinned: true, card: {
+        purpose: '', progress: '', stage: '', remaining: '', ...fields,
+        title: 'Pinned', updatedAt: new Date().toISOString(), sampled: false,
+      },
+    }),
     appVersion: PACKAGE_VERSION,
     runtimeId: descriptor.descriptor.runtimeId,
     projects: {

@@ -1,3 +1,4 @@
+import { PROGRESS_INSTRUCTIONS } from '@/lib/terminal/tessera-control-skill';
 /**
  * Claude Code CLI Adapter
  *
@@ -327,7 +328,7 @@ export class ClaudeCodeAdapter implements CliProvider {
       '--include-partial-messages',
       '--permission-prompt-tool', 'stdio',
       '--allow-dangerously-skip-permissions',
-      '--append-system-prompt', '',
+      '--append-system-prompt', options.managedLaunch?.sessionProgress ? PROGRESS_INSTRUCTIONS : '',
     ];
 
     if (sessionId && resume) {
@@ -515,7 +516,7 @@ export class ClaudeCodeAdapter implements CliProvider {
     model?: string,
   ): Promise<GeneratedText | null> {
     try {
-      const text = await this._callCliRaw(prompt, userId, model ? ['--model', model] : []);
+      const text = await this._callCliRaw(prompt, userId, ['--tools', '', ...(model ? ['--model', model] : [])]);
       return text.trim() ? { text: text.trim() } : null;
     } catch (err) {
       logger.warn({

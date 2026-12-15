@@ -181,7 +181,14 @@ export const zh: I18nMessages = {
     sound: '声音',
     toast: '提示通知',
     aiTitleRefinement: 'AI 标题优化',
-    aiTitleRefinementDesc: '首次回复后，用 AI 标题替换即时生成的本地标题',
+    summary_purpose: '目标',
+    summary_progress: '进展',
+    summary_stage: '当前阶段',
+    summary_remaining: '待办',
+    summary_sampled: '基于摘录',
+    summary_running: '正在回复',
+    summary_empty: '暂无摘要',
+    aiTitleRefinementDesc: '启用 Tessera CLI 后，新启动的 Claude Code 和 Codex 会记录进度并更新标题',
     translate: {
       title: '翻译',
       enabled: '自动翻译',
@@ -705,6 +712,7 @@ export const zh: I18nMessages = {
     terminalComposerBlockedLabel: '终端正在等待回答 \u2014 请在终端中回复',
     terminalSendFailed: '没有正在运行的终端可发送',
     terminalInputBar: {
+      jumpToBottom: '跳到底部',
       label: '终端输入',
       placeholder: '输入到终端',
       send: '发送到终端',

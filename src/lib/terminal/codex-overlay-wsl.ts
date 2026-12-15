@@ -20,6 +20,8 @@ import type { HookCommandStyle } from './hook-command';
 import {
   buildPosixTesseraControlSkillMaterialization,
   TESSERA_CONTROL_SKILL_NAME,
+  PROGRESS_INSTRUCTIONS,
+  PROGRESS_SKILL,
 } from './tessera-control-skill';
 
 /**
@@ -127,6 +129,7 @@ export function buildWslCodexOverlayCreateScript(
   hooksJsonB64: string,
   env: NodeJS.ProcessEnv = process.env,
   includeControlSkill = true,
+  progress = false,
 ): string {
   assertSafeTerminalId(terminalId);
   assertBase64(hooksJsonB64, 'hooks.json');
@@ -146,23 +149,34 @@ export function buildWslCodexOverlayCreateScript(
     // hooks.json/config.toml은 우리 파일로 대체. `-e`는 dangling 심링크와
     // 매치 실패로 남은 리터럴 글롭을 함께 거른다(호스트 statSync 스킵과 동일).
     // Daemon sockets/state belong to this CODEX_HOME; Codex rejects symlinks here.
+    ...(progress ? ['    case "$name" in AGENTS.md|AGENTS.override.md) continue ;; esac'] : []),
     `    case "$name" in .|..|hooks.json|config.toml|skills|app-server-daemon|${CODEX_OVERLAY_MARKER}|${CODEX_TRUST_BASELINE_FILE}) continue ;; esac`,
     '    [ -e "$entry" ] || continue',
     '    ln -s "$src/$name" "$overlay/$name" 2>/dev/null || true',
     '  done',
     'fi',
+    ...(progress ? [
+      'instructions=AGENTS.md',
+      'if [ -f "$src/AGENTS.override.md" ] && grep -q "[^[:space:]]" "$src/AGENTS.override.md"; then',
+      '  instructions=AGENTS.override.md',
+      '  if [ -f "$src/AGENTS.md" ]; then ln -s "$src/AGENTS.md" "$overlay/AGENTS.md"; fi',
+      'fi',
+      'if [ -f "$src/$instructions" ] && [ -r "$src/$instructions" ]; then cat "$src/$instructions" > "$overlay/$instructions"; fi',
+      `printf '\\n\\n%s\\n' '${PROGRESS_INSTRUCTIONS}' >> "$overlay/$instructions"`,
+      'chmod 600 "$overlay/$instructions"',
+    ] : []),
     'skills="$overlay/skills"',
     'mkdir -p "$skills"',
     'if [ -d "$src/skills" ]; then',
     '  for entry in "$src"/skills/* "$src"/skills/.*; do',
     '    name="${entry##*/}"',
-    `    case "$name" in .|..${includeControlSkill ? `|${TESSERA_CONTROL_SKILL_NAME}` : ''}) continue ;; esac`,
+    `    case "$name" in .|..${includeControlSkill ? `|${TESSERA_CONTROL_SKILL_NAME}` : ''}${progress ? `|${PROGRESS_SKILL}` : ''}) continue ;; esac`,
     '    [ -e "$entry" ] || continue',
     '    ln -s "$src/skills/$name" "$skills/$name" 2>/dev/null || true',
     '  done',
     'fi',
     ...(includeControlSkill
-      ? buildPosixTesseraControlSkillMaterialization('skills', env)
+      ? buildPosixTesseraControlSkillMaterialization('skills', env, progress)
       : []),
     `printf '%s' '${hooksJsonB64}' | base64 -d > "$overlay/hooks.json"`,
     'chmod 600 "$overlay/hooks.json"',
@@ -374,11 +388,12 @@ export async function createCodexOverlayInWsl(
   terminalId: string,
   hookStyle: HookCommandStyle = 'posix',
   includeControlSkill = true,
+  progress = false,
 ): Promise<string> {
   assertSafeTerminalId(terminalId);
   return chainGuestOp(
     terminalId,
-    () => createOverlayScripts(terminalId, hookStyle, includeControlSkill),
+    () => createOverlayScripts(terminalId, hookStyle, includeControlSkill, progress),
   );
 }
 
@@ -386,6 +401,7 @@ async function createOverlayScripts(
   terminalId: string,
   hookStyle: HookCommandStyle,
   includeControlSkill: boolean,
+  progress: boolean,
 ): Promise<string> {
   await waitForGuestTrustPromotions();
   await promoteTrustFromLiveGuestOverlays();
@@ -403,6 +419,7 @@ async function createOverlayScripts(
       toBase64(hooksJson),
       process.env,
       includeControlSkill,
+      progress,
     ),
     CREATE_TIMEOUT_MS,
   );

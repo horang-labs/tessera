@@ -181,7 +181,14 @@ export const en: I18nMessages = {
     sound: 'Sound',
     toast: 'Toast Notifications',
     aiTitleRefinement: 'AI title refinement',
-    aiTitleRefinementDesc: 'Replace the instant local title with an AI title after the first response',
+    summary_purpose: 'Purpose',
+    summary_progress: 'Progress',
+    summary_stage: 'Stage',
+    summary_remaining: 'Remaining',
+    summary_sampled: 'Recent excerpts',
+    summary_running: 'Responding now',
+    summary_empty: 'No saved summary yet',
+    aiTitleRefinementDesc: 'With Tessera CLI enabled, newly launched Claude Code and Codex sessions record progress and update titles.',
     translate: {
       title: 'Translation',
       enabled: 'Auto-translate',
@@ -705,6 +712,7 @@ export const en: I18nMessages = {
     terminalComposerBlockedLabel: 'The terminal is waiting for an answer \u2014 reply there',
     terminalSendFailed: 'No running terminal to send to',
     terminalInputBar: {
+      jumpToBottom: 'Jump to bottom',
       label: 'Terminal input',
       placeholder: 'Type into the terminal',
       send: 'Send to the terminal',

@@ -27,6 +27,8 @@ import {
 import {
   materializeTesseraControlSkill,
   TESSERA_CONTROL_SKILL_NAME,
+  PROGRESS_INSTRUCTIONS,
+  PROGRESS_SKILL,
 } from './tessera-control-skill';
 
 interface LiveCodexOverlay {
@@ -165,6 +167,7 @@ export function createCodexOverlay(
   terminalId: string,
   hookStyle: HookCommandStyle = 'posix',
   includeControlSkill = true,
+  progress = false,
 ): string {
   const overlayDir = overlayDirFor(terminalId);
   // A trust decision belongs to the account, not to the terminal that happened
@@ -186,10 +189,33 @@ export function createCodexOverlay(
     logger.debug({ systemHome }, 'codex overlay: system CODEX_HOME missing, using empty overlay');
   }
 
+  // Copy the effective instructions before appending. The rest of the
+  // overlay may link to the account, whose instructions must stay private.
+  let instructions: string | undefined;
+  if (progress) {
+    let original = '';
+    instructions = 'AGENTS.md';
+    for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
+      if (!entries.includes(name)) continue;
+      try {
+        const file = path.join(systemHome, name);
+        if (!fs.statSync(file).isFile()) continue;
+        const contents = fs.readFileSync(file, 'utf8');
+        if (!contents.trim()) continue;
+        original = contents;
+        instructions = name;
+        break;
+      } catch (error) {
+        logger.debug({ error, name }, 'Skipping unreadable Codex instructions');
+      }
+    }
+    fs.writeFileSync(path.join(overlayDir, instructions), original + '\n\n' + PROGRESS_INSTRUCTIONS + '\n', { mode: 0o600 });
+  }
   const isWin = getRuntimePlatform() === 'win32';
   for (const entry of entries) {
     if (
-      entry === 'hooks.json'
+      (progress && entry === instructions)
+      || entry === 'hooks.json'
       || entry === CODEX_TRUST_BASELINE_FILE
       || entry === 'skills'
       // Codex requires a real, private daemon directory (lstat rejects links).
@@ -239,6 +265,7 @@ export function createCodexOverlay(
   }
   const accountSkillsDir = path.join(systemHome, 'skills');
   for (const entry of accountSkillEntries) {
+    if (progress && entry === PROGRESS_SKILL) continue;
     if (includeControlSkill && entry === TESSERA_CONTROL_SKILL_NAME) continue;
     const source = path.join(accountSkillsDir, entry);
     const target = path.join(overlaySkillsDir, entry);
@@ -259,7 +286,7 @@ export function createCodexOverlay(
       logger.warn({ error, entry }, 'codex overlay: user skill could not be mirrored');
     }
   }
-  if (includeControlSkill) materializeTesseraControlSkill(overlaySkillsDir);
+  if (includeControlSkill) materializeTesseraControlSkill(overlaySkillsDir, process.env, progress);
 
   const hookSettings = buildCodexHookSettings(hookStyle);
   const hooksPath = path.join(overlayDir, 'hooks.json');

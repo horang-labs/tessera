@@ -22,7 +22,7 @@ export interface ManagedSkillOverlay {
   dispose(): Promise<void>;
 }
 
-export function createManagedSkillOverlay(launchId: string): ManagedSkillOverlay {
+export function createManagedSkillOverlay(launchId: string, progress = false): ManagedSkillOverlay {
   assertSafeLaunchId(launchId);
   const baseDir = getTesseraDataPath('managed-skill-overlay');
   if (!preparedNativeRoots.has(baseDir)) {
@@ -32,7 +32,7 @@ export function createManagedSkillOverlay(launchId: string): ManagedSkillOverlay
   fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
   const containerDir = fs.mkdtempSync(path.join(baseDir, `${launchId}-`));
   try {
-    writeOverlay(containerDir);
+    writeOverlay(containerDir, progress);
   } catch (error) {
     removeOverlayTreeSafely(containerDir);
     throw error;
@@ -53,9 +53,10 @@ export function createManagedSkillOverlay(launchId: string): ManagedSkillOverlay
 export async function createManagedSkillOverlayInWsl(
   launchId: string,
   env: NodeJS.ProcessEnv = process.env,
+  progress = false,
 ): Promise<ManagedSkillOverlay> {
   await prepareManagedSkillOverlayRootInWsl(env);
-  const stdout = await runWslScript(buildWslManagedSkillOverlayCreateScript(launchId, env));
+  const stdout = await runWslScript(buildWslManagedSkillOverlayCreateScript(launchId, env, progress));
   const containerDir = readReport(stdout);
   if (!containerDir?.startsWith('/')) {
     throw new Error('Managed skill overlay script did not report an absolute guest path.');
@@ -104,6 +105,7 @@ export function buildWslManagedSkillOverlayRootPreparationScript(
 export function buildWslManagedSkillOverlayCreateScript(
   launchId: string,
   env: NodeJS.ProcessEnv = process.env,
+  progress = false,
 ): string {
   assertSafeLaunchId(launchId);
   const stateRoot = getWslGuestTesseraStateRoot(env);
@@ -119,14 +121,14 @@ export function buildWslManagedSkillOverlayCreateScript(
     `printf '%s' '${Buffer.from(serializeClaudeTesseraPluginManifest(), 'utf8').toString('base64')}' | base64 -d > "$plugin/.claude-plugin/plugin.json"`,
     'chmod 600 "$plugin/.claude-plugin/plugin.json"',
     'skills="$plugin/skills"',
-    ...buildPosixTesseraControlSkillMaterialization('skills', env),
+    ...buildPosixTesseraControlSkillMaterialization('skills', env, progress),
     'skills="$overlay/skills"',
-    ...buildPosixTesseraControlSkillMaterialization('skills', env),
+    ...buildPosixTesseraControlSkillMaterialization('skills', env, progress),
     `printf '${REPORT_LABEL}:%s\n' "$overlay"`,
   ].join('\n');
 }
 
-function writeOverlay(containerDir: string): void {
+function writeOverlay(containerDir: string, progress: boolean): void {
   const pluginDir = path.join(containerDir, 'plugin');
   const manifestDir = path.join(pluginDir, '.claude-plugin');
   fs.mkdirSync(manifestDir, { recursive: true, mode: 0o700 });
@@ -135,8 +137,8 @@ function writeOverlay(containerDir: string): void {
     serializeClaudeTesseraPluginManifest(),
     { mode: 0o600 },
   );
-  materializeTesseraControlSkill(path.join(pluginDir, 'skills'));
-  materializeTesseraControlSkill(path.join(containerDir, 'skills'));
+  materializeTesseraControlSkill(path.join(pluginDir, 'skills'), process.env, progress);
+  materializeTesseraControlSkill(path.join(containerDir, 'skills'), process.env, progress);
 }
 
 function assertSafeLaunchId(launchId: string): void {

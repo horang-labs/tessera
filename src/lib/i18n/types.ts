@@ -162,6 +162,13 @@ export interface I18nMessages {
     sound: string;
     toast: string;
     aiTitleRefinement: string;
+    summary_purpose: string;
+    summary_progress: string;
+    summary_stage: string;
+    summary_remaining: string;
+    summary_sampled: string;
+    summary_running: string;
+    summary_empty: string;
     aiTitleRefinementDesc: string;
     translate: {
       title: string;
@@ -682,6 +689,7 @@ export interface I18nMessages {
     terminalComposerBlockedLabel: string;
     terminalSendFailed: string;
     terminalInputBar: {
+      jumpToBottom: string;
       label: string;
       placeholder: string;
       send: string;

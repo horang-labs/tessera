@@ -150,6 +150,12 @@ export function controlUsage() {
   tessera worktree create (--current | --project <project-id>) [--mode <branch-off|checkout-branch>] -b <branch> [<start-point>] [--title <title>] [--json]
   tessera session list --worktree <worktree-id> [--json]
   tessera session show <session-id> [--json]
+  tessera session search [<query>...] [--current | --project <project-id>] [--active-only] [--limit <1-100>] [--json]
+  tessera session open <session-id> [--json]
+  tessera session progress get [--json]
+  tessera session progress update --set field=value [--set field=value ...] [--json]
+    Current Session fields: title, purpose, progress, stage, remaining. Empty values clear non-title fields.
+  tessera session rename <session-id> <title> [--json]
   tessera session create --worktree <worktree-id> --provider <provider-id> [--title <title>] [--model <model>] [--effort <level>] [--fast | --no-fast] [--json]
   tessera session start <session-id> (--prompt <text> | --prompt-file <path|-> | --no-prompt) [--allow-preparation-failure] [--json]
   tessera session launch --worktree <worktree-id> --provider <provider-id> (--prompt <text> | --prompt-file <path|-> | --no-prompt) [--title <title>] [--model <model>] [--effort <level>] [--fast | --no-fast] [--allow-preparation-failure] [--json]
@@ -228,6 +234,22 @@ function parseControlInvocation(argv, env) {
     };
   }
 
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'progress') {
+    const command = commandArgs[2];
+    const base = { descriptorPath, kind: 'session-progress', requestPath: '/__tessera/control/v1/current-session/progress' };
+    if (command === 'get' && commandArgs.length === 3) return base;
+    if (command !== 'update' || commandArgs.length < 5) throw new Error('Use session progress get or update --set field=value.');
+    const fields = Object.create(null);
+    for (let i = 3; i < commandArgs.length; i += 2) {
+      const pair = /^(title|purpose|progress|stage|remaining)=([\s\S]*)$/.exec(commandArgs[i + 1] ?? '');
+      if (commandArgs[i] !== '--set' || !pair || Object.hasOwn(fields, pair[1])) {
+        throw new Error('Supply each progress field once as --set field=value.');
+      }
+      fields[pair[1]] = pair[2];
+    }
+    return { ...base, requestBody: fields };
+  }
+
   if (commandArgs[0] === 'session' && commandArgs[1] === 'archive') {
     const sessionId = commandArgs[2];
     if (commandArgs.length !== 3 || !sessionId?.trim() || sessionId.startsWith('-')) {
@@ -238,6 +260,48 @@ function parseControlInvocation(argv, env) {
       kind: 'session-archive',
       requestPath: `/__tessera/control/v1/sessions/${encodeURIComponent(sessionId)}/archive`,
       requestBody: {},
+    };
+  }
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'search') {
+    const search = parseSessionSearch(commandArgs.slice(2));
+    const params = new URLSearchParams();
+    if (search.query) params.set('query', search.query);
+    if (search.selector?.kind === 'current') params.set('current', '1');
+    if (search.selector?.kind === 'project') params.set('projectId', search.selector.projectId);
+    if (search.activeOnly) params.set('archived', 'exclude');
+    if (search.limit !== undefined) params.set('limit', String(search.limit));
+    const queryString = params.toString();
+    return {
+      descriptorPath,
+      kind: 'session-search',
+      requestPath: `/__tessera/control/v1/sessions${queryString ? `?${queryString}` : ''}`,
+    };
+  }
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'open') {
+    const sessionId = commandArgs[2];
+    if (commandArgs.length !== 3 || !sessionId?.trim() || sessionId.startsWith('-')) {
+      throw new Error('Session open requires exactly one Session ID.');
+    }
+    return {
+      descriptorPath,
+      kind: 'session-open',
+      requestPath: `/__tessera/control/v1/sessions/${encodeURIComponent(sessionId)}/open`,
+      requestBody: {},
+    };
+  }
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'rename') {
+    const sessionId = commandArgs[2];
+    const titleArgs = commandArgs[3] === '--' ? commandArgs.slice(4) : commandArgs.slice(3);
+    const title = titleArgs[0];
+    if (!sessionId?.trim() || sessionId.startsWith('-') || titleArgs.length !== 1
+      || !title.trim() || (commandArgs[3] !== '--' && title.startsWith('-'))) {
+      throw new Error('Session rename requires a Session ID and one quoted title; for a title starting with -, end the command with -- <title>.');
+    }
+    return {
+      descriptorPath,
+      kind: 'session-rename',
+      requestPath: `/__tessera/control/v1/sessions/${encodeURIComponent(sessionId)}/rename`,
+      requestBody: { title },
     };
   }
   if (commandArgs[0] === 'session' && commandArgs[1] === 'delete') {
@@ -530,6 +594,55 @@ function parseSessionWait(args) {
   }
   if (!condition) throw new Error('--for requires a supported Session condition.');
   return { condition, timeoutSeconds };
+}
+
+function parseSessionSearch(args) {
+  const words = [];
+  let selector;
+  let activeOnly = false;
+  let limit;
+  let positionalOnly = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (positionalOnly) {
+      words.push(arg);
+      continue;
+    }
+    if (arg === '--') {
+      positionalOnly = true;
+      continue;
+    }
+    if (arg === '--current' || arg === '--project') {
+      if (selector) throw new Error('At most one of --current and --project may be supplied.');
+      if (arg === '--current') {
+        selector = { kind: 'current' };
+        continue;
+      }
+      const value = args[index + 1];
+      if (!value || value.startsWith('-')) throw new Error('--project requires a Project ID.');
+      selector = { kind: 'project', projectId: value };
+      index += 1;
+      continue;
+    }
+    if (arg === '--active-only') {
+      if (activeOnly) throw new Error('--active-only may be supplied only once.');
+      activeOnly = true;
+      continue;
+    }
+    if (arg === '--limit') {
+      if (limit !== undefined) throw new Error('--limit may be supplied only once.');
+      const value = args[index + 1];
+      if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 100) {
+        throw new Error('--limit requires an integer from 1 to 100.');
+      }
+      limit = Number(value);
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith('-')) throw new Error(`Unknown Session search option: ${arg}`);
+    words.push(arg);
+  }
+  return { query: words.join(' ').trim(), selector, activeOnly, limit };
 }
 
 function parseSessionPrompt(args) {
@@ -956,7 +1069,7 @@ function partitionAtOptionTerminator(argv) {
 }
 
 function isLiteralValueOption(value) {
-  return value === '--prompt'
+  return value === '--set' || value === '--prompt'
     || value === '--prompt-file'
     || value === '--text'
     || value === '--file';
@@ -1124,6 +1237,16 @@ function isControlEnvelope(value) {
 const INVALID_SUCCESS_DATA = Symbol('invalid-success-data');
 
 function validateSuccessData(kind, data) {
+  if (kind === 'session-progress') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || typeof data.title !== 'string' ||
+        typeof data.titlePinned !== 'boolean') return INVALID_SUCCESS_DATA;
+    const card = data.card;
+    if (card !== null && (!isRecord(card) || typeof card.sampled !== 'boolean' ||
+        !['title', 'purpose', 'progress', 'stage', 'remaining', 'updatedAt'].every(key => typeof card[key] === 'string'))) {
+      return INVALID_SUCCESS_DATA;
+    }
+    return { sessionId: data.sessionId, title: data.title, titlePinned: data.titlePinned, card };
+  }
   if (kind === 'session-archive') {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId)
       || data.archived !== true || data.worktreeRemoved !== false) return INVALID_SUCCESS_DATA;
@@ -1133,6 +1256,29 @@ function validateSuccessData(kind, data) {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId)
       || data.deleted !== true || data.worktreeRemoved !== false) return INVALID_SUCCESS_DATA;
     return { sessionId: data.sessionId, deleted: true, worktreeRemoved: false };
+  }
+  if (kind === 'session-search') {
+    if (
+      !isRecord(data)
+      || !Array.isArray(data.sessions)
+      || !Number.isInteger(data.total)
+      || typeof data.truncated !== 'boolean'
+    ) return INVALID_SUCCESS_DATA;
+    const sessions = data.sessions.map(parseSessionSearchResult);
+    return sessions.some((session) => session === null)
+      ? INVALID_SUCCESS_DATA
+      : { sessions, total: data.total, truncated: data.truncated };
+  }
+  if (kind === 'session-open') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || data.opened !== true
+      || !Number.isInteger(data.openedClients) || data.openedClients < 1) return INVALID_SUCCESS_DATA;
+    return { sessionId: data.sessionId, opened: true, openedClients: data.openedClients };
+  }
+  if (kind === 'session-rename') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || !isNonEmptyString(data.title)) {
+      return INVALID_SUCCESS_DATA;
+    }
+    return { sessionId: data.sessionId, title: data.title };
   }
   if (kind === 'session-list') {
     if (!isRecord(data) || !Array.isArray(data.sessions)) return INVALID_SUCCESS_DATA;
@@ -1177,6 +1323,26 @@ function parsePublicSessionDto(value) {
       ? {}
       : { reasoningEffort: value.reasoningEffort }),
     ...(value.serviceTier === undefined ? {} : { serviceTier: value.serviceTier }),
+  };
+}
+
+function parseSessionSearchResult(value) {
+  if (!isRecord(value)) return null;
+  const required = ['sessionId', 'title', 'provider', 'createdAt', 'updatedAt'];
+  const nullable = [
+    'projectId', 'projectName', 'worktreeId', 'worktreeTitle', 'branch',
+    'providerSessionId', 'transcriptPath',
+  ];
+  if (
+    !required.every((field) => typeof value[field] === 'string')
+    || !nullable.every((field) => value[field] === null || typeof value[field] === 'string')
+    || (value.kind !== 'chat' && value.kind !== 'terminal')
+    || typeof value.archived !== 'boolean'
+  ) return null;
+  return {
+    ...Object.fromEntries([...required, ...nullable].map((field) => [field, value[field]])),
+    kind: value.kind,
+    archived: value.archived,
   };
 }
 
@@ -1290,6 +1456,43 @@ function writeHumanSuccess(kind, data) {
   }
   if (kind === 'session-show' || kind === 'session-create') {
     process.stdout.write(`${data.sessionId}\n${data.title}\n${data.provider}\n`);
+    return;
+  }
+  if (kind === 'session-search') {
+    if (data.total === 0) {
+      process.stdout.write('No Sessions matched.\n');
+      return;
+    }
+    for (const session of data.sessions) {
+      process.stdout.write(`${[
+        session.sessionId,
+        session.title,
+        session.projectName ?? '',
+        session.branch ?? '',
+        session.provider,
+        session.archived ? 'archived' : 'active',
+        session.updatedAt,
+      ].join('\t')}\n`);
+    }
+    if (data.truncated) {
+      process.stdout.write(`(${data.sessions.length} of ${data.total} matches shown)\n`);
+    }
+    return;
+  }
+  if (kind === 'session-open') {
+    process.stdout.write(`Opened Session ${data.sessionId}\n`);
+    return;
+  }
+  if (kind === 'session-progress') {
+    process.stdout.write(`${data.title}\n`);
+    if (!data.card) process.stdout.write('No saved progress card.\n');
+    else for (const key of ['purpose', 'progress', 'stage', 'remaining']) {
+      if (data.card[key]) process.stdout.write(`${key}: ${data.card[key]}\n`);
+    }
+    return;
+  }
+  if (kind === 'session-rename') {
+    process.stdout.write(`Renamed Session ${data.sessionId} to ${data.title}\n`);
     return;
   }
   if (kind === 'session-start' || kind === 'session-launch') {
