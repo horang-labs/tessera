@@ -152,6 +152,9 @@ export function controlUsage() {
   tessera session show <session-id> [--json]
   tessera session search [<query>...] [--current | --project <project-id>] [--active-only] [--limit <1-100>] [--json]
   tessera session open <session-id> [--json]
+  tessera session progress get [--json]
+  tessera session progress update --set field=value [--set field=value ...] [--json]
+    Current Session fields: title, purpose, progress, stage, remaining. Empty values clear non-title fields.
   tessera session rename <session-id> <title> [--json]
   tessera session create --worktree <worktree-id> --provider <provider-id> [--title <title>] [--model <model>] [--effort <level>] [--fast | --no-fast] [--json]
   tessera session start <session-id> (--prompt <text> | --prompt-file <path|-> | --no-prompt) [--allow-preparation-failure] [--json]
@@ -223,6 +226,22 @@ function parseControlInvocation(argv, env) {
       kind: 'status',
       requestPath: '/__tessera/control/v1/status',
     };
+  }
+
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'progress') {
+    const command = commandArgs[2];
+    const base = { descriptorPath, kind: 'session-progress', requestPath: '/__tessera/control/v1/current-session/progress' };
+    if (command === 'get' && commandArgs.length === 3) return base;
+    if (command !== 'update' || commandArgs.length < 5) throw new Error('Use session progress get or update --set field=value.');
+    const fields = Object.create(null);
+    for (let i = 3; i < commandArgs.length; i += 2) {
+      const pair = /^(title|purpose|progress|stage|remaining)=([\s\S]*)$/.exec(commandArgs[i + 1] ?? '');
+      if (commandArgs[i] !== '--set' || !pair || Object.hasOwn(fields, pair[1])) {
+        throw new Error('Supply each progress field once as --set field=value.');
+      }
+      fields[pair[1]] = pair[2];
+    }
+    return { ...base, requestBody: fields };
   }
 
   if (commandArgs[0] === 'session' && commandArgs[1] === 'archive') {
@@ -1044,7 +1063,7 @@ function partitionAtOptionTerminator(argv) {
 }
 
 function isLiteralValueOption(value) {
-  return value === '--prompt'
+  return value === '--set' || value === '--prompt'
     || value === '--prompt-file'
     || value === '--text'
     || value === '--file';
@@ -1212,6 +1231,16 @@ function isControlEnvelope(value) {
 const INVALID_SUCCESS_DATA = Symbol('invalid-success-data');
 
 function validateSuccessData(kind, data) {
+  if (kind === 'session-progress') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || typeof data.title !== 'string' ||
+        typeof data.titlePinned !== 'boolean') return INVALID_SUCCESS_DATA;
+    const card = data.card;
+    if (card !== null && (!isRecord(card) || typeof card.sampled !== 'boolean' ||
+        !['title', 'purpose', 'progress', 'stage', 'remaining', 'updatedAt'].every(key => typeof card[key] === 'string'))) {
+      return INVALID_SUCCESS_DATA;
+    }
+    return { sessionId: data.sessionId, title: data.title, titlePinned: data.titlePinned, card };
+  }
   if (kind === 'session-archive') {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId)
       || data.archived !== true || data.worktreeRemoved !== false) return INVALID_SUCCESS_DATA;
@@ -1446,6 +1475,14 @@ function writeHumanSuccess(kind, data) {
   }
   if (kind === 'session-open') {
     process.stdout.write(`Opened Session ${data.sessionId}\n`);
+    return;
+  }
+  if (kind === 'session-progress') {
+    process.stdout.write(`${data.title}\n`);
+    if (!data.card) process.stdout.write('No saved progress card.\n');
+    else for (const key of ['purpose', 'progress', 'stage', 'remaining']) {
+      if (data.card[key]) process.stdout.write(`${key}: ${data.card[key]}\n`);
+    }
     return;
   }
   if (kind === 'session-rename') {

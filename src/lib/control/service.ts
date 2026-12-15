@@ -1,3 +1,4 @@
+import type { SessionSummary } from '../session/session-summary';
 import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import {
   validateProjectEnvironment,
@@ -342,7 +343,11 @@ export interface ControlStatusDto {
   callerContext: Omit<ControlCallerContext, 'agentEnvironment'> | null;
 }
 
+export type SessionProgressPatch = Partial<Pick<SessionSummary, 'title' | 'purpose' | 'progress' | 'stage' | 'remaining'>>;
+type SessionProgress = { sessionId: string; title: string; titlePinned: boolean; card: SessionSummary | null };
+
 export interface ControlService {
+  sessionProgress(context: ControlCallerContext, fields?: Record<string, unknown>): Promise<SessionProgress>;
   status(context: ControlCallerContext): Promise<ControlStatusDto>;
   listProjects(context: ControlCallerContext): Promise<{ projects: PublicProjectDto[] }>;
   showProject(projectId: string, context: ControlCallerContext): Promise<PublicProjectDto>;
@@ -463,6 +468,7 @@ export function createControlService(options: {
   sessionCatalog?: ControlSessionCatalog;
   sessionOpener?: ControlSessionOpener;
   sessionRenamer?: ControlSessionRenamer;
+  sessionProgress?: (id: string, patch?: SessionProgressPatch) => Promise<SessionProgress>;
 }): ControlService {
   const {
     appVersion,
@@ -709,6 +715,26 @@ export function createControlService(options: {
         );
       }
       return { sessionId, opened: true, openedClients: outcome.openedClients };
+    },
+
+    async sessionProgress(context, fields) {
+      if (!context.sessionId) throw new ControlOperationError('CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400);
+      if (!options.sessionProgress) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Session progress is unavailable.', 503);
+      if (!fields) return options.sessionProgress(context.sessionId);
+      const patch: SessionProgressPatch = {};
+      for (const [key, value] of Object.entries(fields)) {
+        if (key !== 'title' && key !== 'purpose' && key !== 'progress' && key !== 'stage' && key !== 'remaining') {
+          throw new ControlOperationError('INVALID_USAGE', 'Unknown Session progress field.', 400);
+        }
+        const limit = key === 'title' ? 55 : 140;
+        if (typeof value !== 'string' || Array.from(value.trim()).length > limit ||
+            /\p{Cc}/u.test(value) || (key === 'title' && !value.trim())) {
+          throw new ControlOperationError('INVALID_USAGE', `Invalid ${key} (maximum ${limit} characters).`, 400);
+        }
+        patch[key] = value.trim();
+      }
+      if (!Object.keys(patch).length) throw new ControlOperationError('INVALID_USAGE', 'Supply at least one progress field.', 400);
+      return options.sessionProgress(context.sessionId, patch);
     },
 
     async renameSession(sessionId, title) {

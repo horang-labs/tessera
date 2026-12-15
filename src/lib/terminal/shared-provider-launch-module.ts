@@ -28,6 +28,9 @@ function getSharedProviderLaunchModule(): ProviderLaunchModule {
     prepareControlCliBridge: async (context) => {
       return prepareSharedControlCliBridge(context);
     },
+    resolveSessionProgressEnabled: async (userId) => (
+      await SettingsManager.load(userId, { silent: true })
+    ).notifications.aiTitleRefinement,
     resolveTesseraCliEnabled: async (userId) => (
       await SettingsManager.load(userId, { silent: true })
     ).tesseraCliEnabled,

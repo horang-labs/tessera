@@ -10,6 +10,7 @@ import { createDatabaseControlWorktreeSource } from './database-worktree-source'
 import { createControlHttpHandler } from './http-handler';
 import { createRequiredControlUserIdResolver } from './required-user-context';
 import { publishRuntimeDescriptor } from './runtime-descriptor';
+import { accessSessionProgress } from './session-progress';
 import { createControlService } from './service';
 import { createTerminalControlSessionController } from './session-controller';
 import { createDatabaseControlSessionMutator } from './session-mutator';
@@ -103,6 +104,7 @@ export async function startControlRuntimeHost(
         sessionOpener: createWebSocketControlSessionOpener({
           resolveUserId: requireUserId,
         }),
+        sessionProgress: async (id, patch) => accessSessionProgress(id, await requireUserId(), patch),
         sessionRenamer: createDatabaseControlSessionRenamer({
           resolveUserId: requireUserId,
         }),

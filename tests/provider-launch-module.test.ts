@@ -930,6 +930,7 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       terminalManager: manager,
       resolveAgentEnvironment: async () => 'wsl',
       resolveTesseraCliEnabled: async () => true,
+      resolveSessionProgressEnabled: async () => true,
       prepareControlCliBridge: async ({ projectId, sessionId }) => ({
         commandPath: `/home/agent/.tessera/control/${sessionId}/tessera`,
         environment: {
@@ -965,6 +966,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       );
 
       let skillPath: string;
+      if (provider === 'claude-code') assert.match(spawned.args.join(' '), /--append-system-prompt.*tessera-session-progress/);
+      if (provider === 'codex') {
+        assert.match(fs.readFileSync(path.join(spawned.env!.CODEX_HOME!, 'AGENTS.md'), 'utf8'), /tessera-session-progress/);
+      }
       if (provider === 'claude-code') {
         const pluginDir = spawned?.args.join(' ').match(/--plugin-dir[^/]*(\/[^'\\ ]+)/)?.[1];
         assert.ok(pluginDir);
@@ -980,6 +985,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
           spawned.env.OPENCODE_CONFIG_DIR,
           'skills/tessera-cli/SKILL.md',
         );
+      }
+      if (provider !== 'opencode') {
+        assert.equal(fs.readFileSync(skillPath.replace('/tessera-cli/', '/tessera-session-progress/'), 'utf8'),
+          fs.readFileSync('skills/tessera-session-progress/SKILL.md', 'utf8'));
       }
       assert.equal(
         fs.readFileSync(skillPath, 'utf8'),

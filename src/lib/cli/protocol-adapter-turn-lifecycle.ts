@@ -31,7 +31,6 @@ interface HandleProtocolProgressMessageOptions {
 interface HandleProtocolResultMessageOptions {
   contextWindowSizeCache: Map<string, number>;
   liveEventVersion: number;
-  maybeAutoGenerateTitle: (sessionId: string, userId: string) => void;
   msg: CliMessage;
   sendAppMessage: (userId: string, message: AppServerMessage) => void;
   sendReplayEvent: (userId: string, sessionId: string, event: SessionReplayEvent) => void;
@@ -103,7 +102,6 @@ export function handleProtocolProgressMessage({
 export function handleProtocolResultMessage({
   contextWindowSizeCache,
   liveEventVersion,
-  maybeAutoGenerateTitle,
   msg,
   sendAppMessage,
   sendReplayEvent,
@@ -151,8 +149,4 @@ export function handleProtocolResultMessage({
       buildProtocolResultUsage(result),
     ),
   );
-
-  if (!result.isError) {
-    maybeAutoGenerateTitle(sessionId, userId);
-  }
 }

@@ -1,4 +1,7 @@
+import { PROGRESS_INSTRUCTIONS } from './tessera-control-skill';
+
 export interface ProviderTerminalLaunchInput {
+  progress?: boolean;
   providerId: string;       // 'claude-code' | 'codex' | 'opencode'
   sessionId: string;        // claude provider id (new sessions use Tessera id). codex는 argv에 안 씀.
   resume: boolean;          // claude: --resume vs --session-id / codex: resume 유무
@@ -96,6 +99,7 @@ export function buildProviderTerminalLaunch(input: ProviderTerminalLaunchInput):
         ...(input.reasoningEffort === 'max' ? ['--effort', 'max'] : []),
         '--settings',
         buildClaudeSettingsJson(input.settingsJson, input.reasoningEffort),
+        ...(input.progress ? ['--append-system-prompt', PROGRESS_INSTRUCTIONS] : []),
         ...(input.claudePluginDir ? ['--plugin-dir', input.claudePluginDir] : []),
         ...(input.initialPrompt !== undefined ? ['--', input.initialPrompt] : []),
       ],

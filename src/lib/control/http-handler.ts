@@ -33,6 +33,8 @@ export type ControlTelemetryOperation =
   | 'session_show'
   | 'session_search'
   | 'session_open'
+  | 'session_progress_get'
+  | 'session_progress_update'
   | 'session_rename'
   | 'session_create'
   | 'session_launch'
@@ -138,6 +140,16 @@ export function createControlHttpHandler(options: {
       if (pathname === `${CONTROL_ROUTE_PREFIX}/status`) {
         requireMethod(request, 'GET');
         writeSuccess(response, await service.status(context));
+        return true;
+      }
+
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/progress`) {
+        if (request.method === 'GET') {
+          writeSuccess(response, await service.sessionProgress(context));
+        } else {
+          requireMethod(request, 'POST');
+          writeSuccess(response, await service.sessionProgress(context, await readJsonObject(request)));
+        }
         return true;
       }
 
@@ -404,6 +416,11 @@ export function classifyControlTelemetryOperation(
   method: string | undefined,
   pathname: string,
 ): ControlTelemetryOperation | null {
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/progress`) {
+    if (method === 'GET') return 'session_progress_get';
+    if (method === 'POST') return 'session_progress_update';
+    return null;
+  }
   if (pathname === `${CONTROL_ROUTE_PREFIX}/status` && method === 'GET') return 'status';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/projects` && method === 'GET') return 'project_list';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/worktrees`) {

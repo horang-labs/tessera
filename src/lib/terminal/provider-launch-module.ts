@@ -152,6 +152,7 @@ interface ProviderLaunchModuleOptions {
   terminalManager: ProviderLaunchTerminalAdapter;
   preparationTimeoutMs?: number;
   resolveAgentEnvironment?: (userId: string) => Promise<AgentEnvironment>;
+  resolveSessionProgressEnabled?: (userId: string) => Promise<boolean>;
   resolveTesseraCliEnabled?: (userId: string) => Promise<boolean>;
   observeProviderSession?: (options: {
     pane: {
@@ -352,6 +353,7 @@ async function buildLaunchDecision(
   persisted: ReturnType<typeof getPersistedProvider>,
   hookCommandStyle: HookCommandStyle,
   claudePluginDir?: string,
+  progress = false,
 ): Promise<ProviderLaunchDecision> {
   const { providerId, providerState, model, reasoningEffort, serviceTier } = persisted;
 
@@ -372,6 +374,7 @@ async function buildLaunchDecision(
       settingsJson: buildClaudeHookSettingsJson(hookCommandStyle),
       initialPrompt: request.initialPrompt,
       claudePluginDir,
+      progress,
       model,
       reasoningEffort,
     });
@@ -554,6 +557,8 @@ export function createProviderLaunchModule(
         const tesseraCliEnabled = options.resolveTesseraCliEnabled
           ? await options.resolveTesseraCliEnabled(request.userId)
           : false;
+        const progress = tesseraCliEnabled && (persisted.providerId === 'claude-code' || persisted.providerId === 'codex')
+          && !!(await options.resolveSessionProgressEnabled?.(request.userId));
         const wslTerminalRuntime = getRuntimePlatform() === 'win32'
           && agentEnvironment === 'wsl';
         const hookCommandStyle: HookCommandStyle = getRuntimePlatform() === 'win32'
@@ -565,7 +570,7 @@ export function createProviderLaunchModule(
           if (wslTerminalRuntime) {
             claudePluginDir = CLAUDE_PLUGIN_DIR_PLACEHOLDER;
           } else {
-            const overlay = createClaudeSkillOverlay(terminalId);
+            const overlay = createClaudeSkillOverlay(terminalId, progress);
             resourceDisposers.add(overlay.dispose);
             claudePluginDir = overlay.pluginDir;
           }
@@ -575,6 +580,7 @@ export function createProviderLaunchModule(
           persisted,
           hookCommandStyle,
           claudePluginDir,
+          progress,
         );
         decision.launchSpec.cwd = workDir;
         const codexResumeTranscriptPath = decision.providerId === 'codex'
@@ -610,7 +616,7 @@ export function createProviderLaunchModule(
           const pending = createOverlayWithRetry(
             'Claude WSL skill',
             terminalId,
-            () => createClaudeSkillOverlayInWsl(terminalId),
+            () => createClaudeSkillOverlayInWsl(terminalId, progress),
           );
           claudeOverlayPromise = pending;
           resourceDisposers.add(() => {
@@ -632,6 +638,7 @@ export function createProviderLaunchModule(
                 terminalId,
                 hookCommandStyle,
                 tesseraCliEnabled,
+                progress,
               );
             },
           );
@@ -733,6 +740,9 @@ export function createProviderLaunchModule(
               return;
             }
             claudeArgs.splice(claudePluginFlagIndex, 2);
+            if (progress && claudeArgs[claudePluginFlagIndex - 2] === '--append-system-prompt') {
+              claudeArgs.splice(claudePluginFlagIndex - 2, 2);
+            }
           };
         } else if (decision.providerId === 'codex') {
           // Unlike Claude's overlay, this one also carries hooks.json — how
@@ -752,6 +762,7 @@ export function createProviderLaunchModule(
                       terminalId,
                       hookCommandStyle,
                       tesseraCliEnabled,
+                      progress,
                     );
                   })();
               if (!overlayHome) {
