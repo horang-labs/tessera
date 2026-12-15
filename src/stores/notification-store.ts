@@ -65,6 +65,7 @@ export interface SessionTitleChangeToast {
   /** Short name that tells sessions apart (e.g. its project), when known. */
   label?: string;
   previousTitle: string;
+  previousPinned: boolean;
   title: string;
 }
 
@@ -215,7 +216,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           }],
         };
       }
-      const previousTitle = existing.sessionTitleChange!.previousTitle;
+      const { previousTitle, previousPinned } = existing.sessionTitleChange!;
       if (previousTitle === change.title) {
         return { toasts: state.toasts.filter((t) => t.id !== existing.id) };
       }
@@ -225,7 +226,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
               ...t,
               message: `${previousTitle} → ${change.title}`,
               timestamp: Date.now(),
-              sessionTitleChange: { ...change, previousTitle },
+              sessionTitleChange: { ...change, previousTitle, previousPinned },
             }
           : t),
       };

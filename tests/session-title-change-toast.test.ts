@@ -22,8 +22,8 @@ function receive(msg: Record<string, unknown>): void {
   });
 }
 
-const change = (previousTitle: string, title: string) => ({
-  previousTitle, title, source: 'agent' as const,
+const change = (previousTitle: string, title: string, previousPinned = false) => ({
+  previousTitle, previousPinned, title, source: 'agent' as const,
 });
 
 test.beforeEach(() => {
@@ -39,7 +39,7 @@ test('an agent title change shows one toast with both titles', () => {
   assert.equal(toasts.length, 1);
   assert.deepEqual(
     { ...toasts[0].sessionTitleChange },
-    { sessionId: 's1', label: undefined, previousTitle: 'Old', title: 'New' },
+    { sessionId: 's1', label: undefined, previousTitle: 'Old', previousPinned: false, title: 'New' },
   );
 });
 
@@ -89,5 +89,30 @@ test('undo renames the session back to the first previous title through the rena
 
   await revertSessionTitleChange(merged, ((key: string) => key) as never);
 
-  assert.deepEqual(calls, [{ url: '/api/sessions/s1/rename', body: { title: 'Old' } }]);
+  assert.deepEqual(calls, [{
+    url: '/api/sessions/s1/rename',
+    body: { title: 'Old', hasCustomTitle: false },
+  }]);
+});
+
+test('undo sends the pin state from before the change, and leaves the UI-side pin flag alone', async () => {
+  const calls: unknown[] = [];
+  globalThis.fetch = async (_input, init) => {
+    if (init?.body) calls.push(JSON.parse(String(init.body)));
+    return Response.json({ projects: [], tasks: [] });
+  };
+  receive({ sessionId: 's1', titleChange: change('User title', 'Agent', true) });
+  receive({ sessionId: 's1', titleChange: change('Agent', 'Agent 2') });
+  const merged = useNotificationStore.getState().toasts[0].sessionTitleChange!;
+  assert.equal(merged.previousPinned, true);
+
+  await revertSessionTitleChange(merged, ((key: string) => key) as never);
+
+  assert.deepEqual(calls, [{ title: 'User title', hasCustomTitle: true }]);
+  // An undo is a plain mutation, not an agent change: it must not raise another toast.
+  receive({ sessionId: 's1' });
+  assert.equal(
+    useNotificationStore.getState().toasts.filter((t) => t.sessionTitleChange).length,
+    1,
+  );
 });

@@ -156,7 +156,7 @@ test('the CLI searches, opens and renames any non-deleted Session', async (t) =>
     assert.deepEqual(mutations, [{
       userId: 'u', type: 'session_mutated', kind: 'updated',
       projectId, sessionId: 's-terminal', taskId,
-      titleChange: { previousTitle: 'Windows 터미널 렌더러 디버깅', title: 'ConPTY 렌더러 원인', source: 'agent' },
+      titleChange: { previousTitle: 'Windows 터미널 렌더러 디버깅', previousPinned: false, title: 'ConPTY 렌더러 원인', source: 'agent' },
     }]);
     assert.deepEqual(ids((await cli('session', 'search', '원인')).body), ['s-terminal']);
     const human = await runControlCli([

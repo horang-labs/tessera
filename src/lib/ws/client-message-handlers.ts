@@ -531,6 +531,7 @@ export function handleIncomingServerMessage({
           sessionId: msg.sessionId,
           label: sessionStore.projects.find((p) => p.sessions.some((s) => s.id === msg.sessionId))?.displayName,
           previousTitle: msg.titleChange.previousTitle,
+          previousPinned: msg.titleChange.previousPinned,
           title: msg.titleChange.title,
         });
       }

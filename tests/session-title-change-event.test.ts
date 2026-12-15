@@ -40,7 +40,7 @@ test('a progress update that changes the title announces the old and new title a
   assert.equal(sent.length, 1);
   assert.equal(sent[0].userId, 'u');
   assert.equal(sent[0].message.type, 'session_mutated');
-  assert.deepEqual(sent[0].message.titleChange, { previousTitle: 'Original', title: 'Search fix', source: 'agent' });
+  assert.deepEqual(sent[0].message.titleChange, { previousTitle: 'Original', previousPinned: false, title: 'Search fix', source: 'agent' });
 });
 
 test('progress updates that keep the same title emit no mutation, so no toast', async (t) => {
@@ -73,6 +73,45 @@ test('CLI rename announces the change only when the title really changes', async
   await control.rename('title-rename', 'After');
 
   assert.equal(sent.length, 2);
-  assert.deepEqual(sent[0].message.titleChange, { previousTitle: 'Before', title: 'After', source: 'agent' });
+  assert.deepEqual(sent[0].message.titleChange, { previousTitle: 'Before', previousPinned: false, title: 'After', source: 'agent' });
   assert.equal('titleChange' in sent[1].message, false);
+});
+
+test('undo restores the old title and pin state, so later agent progress titles still apply', async (t) => {
+  const { sessions, progress, renamer } = await setup(t);
+  const { sessionOrchestrator } = await import('../src/lib/session/session-orchestrator');
+  sessions.createSession('title-undo', 'title-project', 'Mine', 'claude-code');
+
+  // The agent renames through the CLI, which pins; undo must put the pin back to unpinned.
+  await renamer.createDatabaseControlSessionRenamer({ userId: 'u' }).rename('title-undo', 'Agent pick');
+  assert.equal(sessions.getSession('title-undo')?.has_custom_title, 1);
+  progress.accessSessionProgress('title-undo', 'u', { purpose: 'Keep a card' });
+  await sessionOrchestrator.renameSession('u', 'title-undo', 'Mine', { hasCustomTitle: false });
+  progress.syncSessionCardTitle('title-undo', 'Mine');
+
+  assert.equal(sessions.getSession('title-undo')?.title, 'Mine');
+  assert.equal(sessions.getSession('title-undo')?.has_custom_title, 0);
+  assert.equal(progress.accessSessionProgress('title-undo', 'u').card?.title, 'Mine');
+  assert.equal(progress.accessSessionProgress('title-undo', 'u').titlePinned, false);
+
+  progress.accessSessionProgress('title-undo', 'u', { title: 'Agent later title' });
+  assert.equal(sessions.getSession('title-undo')?.title, 'Agent later title');
+});
+
+test('undo keeps a title the user had pinned before the agent rename', async (t) => {
+  const { sessions, progress, renamer, sent } = await setup(t);
+  const { sessionOrchestrator } = await import('../src/lib/session/session-orchestrator');
+  sessions.createSession('title-undo-pinned', 'title-project', 'User title', 'claude-code');
+  sessions.updateSession('title-undo-pinned', { has_custom_title: 1 });
+
+  await renamer.createDatabaseControlSessionRenamer({ userId: 'u' }).rename('title-undo-pinned', 'Agent pick');
+  const change = sent[0].message.titleChange as { previousTitle: string; previousPinned: boolean };
+  assert.equal(change.previousPinned, true);
+  await sessionOrchestrator.renameSession('u', 'title-undo-pinned', change.previousTitle, {
+    hasCustomTitle: change.previousPinned,
+  });
+
+  assert.equal(sessions.getSession('title-undo-pinned')?.has_custom_title, 1);
+  progress.accessSessionProgress('title-undo-pinned', 'u', { title: 'Ignored' });
+  assert.equal(sessions.getSession('title-undo-pinned')?.title, 'User title');
 });

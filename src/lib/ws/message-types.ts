@@ -152,6 +152,8 @@ export type ClientMessage =
 /** A session title changed by an agent through the Tessera CLI (progress update or rename). */
 export type SessionTitleChange = {
   previousTitle: string;
+  /** Whether the title was pinned (user-set) before the change; undo restores exactly this. */
+  previousPinned: boolean;
   title: string;
   source: 'agent';
 };

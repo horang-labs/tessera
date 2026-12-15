@@ -19,6 +19,7 @@ export async function requestSessionRename(
   sessionId: string,
   newTitle: string,
   t: Translate,
+  options: { hasCustomTitle?: boolean } = {},
 ): Promise<void> {
   const session = projectViewWorkspaceState.resolveSession(sessionId);
   const oldTitle = session?.title;
@@ -26,14 +27,17 @@ export async function requestSessionRename(
   const linkedTask = useTaskStore.getState().getTaskBySessionId(sessionId);
   const oldTaskTitle = linkedTask?.title;
 
-  useSessionStore.getState().updateSessionTitle(sessionId, newTitle, true);
+  useSessionStore.getState().updateSessionTitle(sessionId, newTitle, options.hasCustomTitle ?? true);
   useTaskStore.getState().syncLinkedTaskTitle(sessionId, newTitle);
 
   try {
     const response = await fetchWithClientId(`/api/sessions/${sessionId}/rename`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: newTitle }),
+      body: JSON.stringify({
+        title: newTitle,
+        ...(options.hasCustomTitle !== undefined && { hasCustomTitle: options.hasCustomTitle }),
+      }),
     });
 
     if (!response.ok) {
@@ -55,10 +59,15 @@ export async function requestSessionRename(
   }
 }
 
-/** Undo an agent-made title change by renaming the Session back through the normal path. */
+/**
+ * Skip an agent-made title change: restore the old title and the pin state it had, so
+ * the agent's later title updates still apply (unlike a user rename, which pins).
+ */
 export function revertSessionTitleChange(
-  change: { sessionId: string; previousTitle: string },
+  change: { sessionId: string; previousTitle: string; previousPinned: boolean },
   t: Translate,
 ): Promise<void> {
-  return requestSessionRename(change.sessionId, change.previousTitle, t);
+  return requestSessionRename(change.sessionId, change.previousTitle, t, {
+    hasCustomTitle: change.previousPinned,
+  });
 }
