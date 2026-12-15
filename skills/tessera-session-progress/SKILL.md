@@ -36,7 +36,7 @@ description: Tessera에서 Claude Code나 Codex가 작업하는 동안 현재 �
   --set 'remaining=같은 이름의 항목 두 개로 회귀 테스트 실행' --json
 ```
 
-사용자가 제목을 바꾸라고 하면 `titlePinned`와 상관없이 `session rename`으로 바꾼다. 세션 ID는 `session progress get` 응답의 `sessionId`다. 바꾼 뒤 `session progress get`으로 제목이 실제로 바뀌었는지 확인한다.
+사용자가 제목을 바꾸라고 하면 `titlePinned`와 상관없이 `session rename`으로 바꾼다. 세션 ID는 `session progress get` 응답의 `sessionId`다. 바꾼 뒤 `session progress get`으로 제목이 실제로 바뀌었는지 확인한다. 제목을 바꿨으면(progress update로 바꿨든 rename으로 바꿨든) 답변에 "제목을 'A'에서 'B'로 바꿨습니다"처럼 한 줄로 알린다.
 
 ```sh
 "$TESSERA_CLI_COMMAND" session rename <sessionId> '새 제목' --json
