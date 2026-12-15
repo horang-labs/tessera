@@ -71,6 +71,8 @@ test('CLI progress patches merge with the saved hover card and keep a pinned tit
   accessSessionProgress(id, 'u', { title: 'Search fix', purpose: 'Repair search', remaining: 'Test' });
   assert.equal(getSession(id)?.title, 'Search fix');
   updateSession(id, { title: 'Pinned', has_custom_title: 1 });
+  const renamed = accessSessionProgress(id, 'u');
+  assert.equal(renamed.card?.title, 'Pinned');
   accessSessionProgress(id, 'u', { title: 'Agent title', progress: 'Tests passed', remaining: '' });
   const result = accessSessionProgress(id, 'u');
   assert.equal(result.titlePinned, true);
