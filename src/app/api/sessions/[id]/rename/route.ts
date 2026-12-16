@@ -4,6 +4,7 @@ import { requireAuthenticatedUserId } from '@/lib/auth/api-auth';
 import { getSession } from '@/lib/db/sessions';
 import { broadcastSessionMutation, getOriginClientIdFromRequest } from '@/lib/ws/mutation-broadcast';
 import logger from '@/lib/logger';
+import { syncSessionCardTitle } from '@/lib/control/session-progress';
 import {
   isSessionOperationConflictError,
   isTerminalHandoffConflictError,
@@ -25,7 +26,7 @@ export async function PATCH(
     }
     const { userId } = auth;
     const body = await req.json();
-    const { title } = body;
+    const { title, hasCustomTitle } = body;
 
     if (!title || typeof title !== 'string') {
       return NextResponse.json(
@@ -34,7 +35,21 @@ export async function PATCH(
       );
     }
 
-    await sessionOrchestrator.renameSession(userId, sessionId, title);
+    if (hasCustomTitle !== undefined && typeof hasCustomTitle !== 'boolean') {
+      return NextResponse.json(
+        { error: 'hasCustomTitle must be a boolean' },
+        { status: 400 }
+      );
+    }
+
+    await sessionOrchestrator.renameSession(
+      userId,
+      sessionId,
+      title,
+      hasCustomTitle === undefined ? {} : { hasCustomTitle },
+    );
+    // Undoing an agent title keeps the hover card in step with the restored title.
+    if (hasCustomTitle !== undefined) syncSessionCardTitle(sessionId, title);
 
     logger.info({ userId, sessionId, title }, 'Session renamed via API');
 

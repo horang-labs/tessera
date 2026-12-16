@@ -116,8 +116,15 @@ export class SessionOrchestrator {
    * @param userId - User ID from auth
    * @param sessionId - Session ID to rename
    * @param newTitle - New session title
+   * @param options.hasCustomTitle - Pin state to store with the title (default: pinned).
+   *   Undoing an agent title change passes the pre-change state so the pin is left as it was.
    */
-  async renameSession(userId: string, sessionId: string, newTitle: string): Promise<void> {
+  async renameSession(
+    userId: string,
+    sessionId: string,
+    newTitle: string,
+    options: { hasCustomTitle?: boolean } = {},
+  ): Promise<void> {
     // Validate title
     if (newTitle.length > 100) {
       throw new Error('Title too long (max 100 characters)');
@@ -131,7 +138,10 @@ export class SessionOrchestrator {
 
       await syncCodexThreadName(session, newTitle, userId);
       try {
-        dbSessions.updateSession(sessionId, { title: newTitle, has_custom_title: 1 });
+        dbSessions.updateSession(sessionId, {
+          title: newTitle,
+          has_custom_title: options.hasCustomTitle === false ? 0 : 1,
+        });
         syncSingleSessionTaskTitleFromSession(sessionId, newTitle);
       } catch (error) {
         dbSessions.updateSession(sessionId, {

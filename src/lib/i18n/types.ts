@@ -796,6 +796,7 @@ export interface I18nMessages {
     sessionClosed: string;
     sessionDeleted: string;
     sessionRenamed: string;
+    sessionTitleChanged: string;
     titleGenerated: string;
     noConversationYet: string;
     projectRemoved: string;

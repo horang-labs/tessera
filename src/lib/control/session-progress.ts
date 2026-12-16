@@ -35,7 +35,26 @@ export function accessSessionProgress(sessionId: string, userId: string, patch?:
   });
   const { row, ...data } = result;
   if (data.title !== row.title) {
-    broadcastSessionMutation(userId, { kind: 'updated', sessionId, projectId: row.project_id, taskId: row.task_id ?? undefined });
+    broadcastSessionMutation(userId, {
+      kind: 'updated',
+      sessionId,
+      projectId: row.project_id,
+      taskId: row.task_id ?? undefined,
+      titleChange: {
+        previousTitle: row.title,
+        previousPinned: !!row.has_custom_title,
+        title: data.title,
+        source: 'agent',
+      },
+    });
   }
   return data;
+}
+
+/** Keep the saved hover card's title equal to the Session title after the title is restored. */
+export function syncSessionCardTitle(sessionId: string, title: string): void {
+  const saved = summaryRow(sessionId)?.card;
+  if (!saved) return;
+  const card: SessionSummary = { ...JSON.parse(saved), title };
+  getDb().prepare('UPDATE session_summaries SET card=? WHERE session_id=?').run(JSON.stringify(card), sessionId);
 }

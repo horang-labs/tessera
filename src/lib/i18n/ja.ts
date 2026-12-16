@@ -819,6 +819,7 @@ export const ja: I18nMessages = {
     sessionClosed: 'セッションを閉じました',
     sessionDeleted: 'セッションを削除しました',
     sessionRenamed: 'セッション名を変更しました',
+    sessionTitleChanged: 'タイトル変更',
     titleGenerated: 'タイトルが生成されました',
     noConversationYet: 'まず会話を始めてください',
     projectRemoved: 'プロジェクトをサイドバーから削除しました',
