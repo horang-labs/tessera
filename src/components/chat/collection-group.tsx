@@ -193,6 +193,8 @@ export interface CollectionGroupProps {
   headerLabel?: string;
   hideHeaderActions?: boolean;
   disableAutoExpand?: boolean;
+  /** Project name per row, keyed `task:<id>` / `chat:<id>`, for groups that mix Projects. */
+  itemProjectLabels?: ReadonlyMap<string, string>;
 }
 
 export const CollectionGroup = memo(function CollectionGroup({
@@ -242,6 +244,7 @@ export const CollectionGroup = memo(function CollectionGroup({
   headerLabel,
   hideHeaderActions = false,
   disableAutoExpand = false,
+  itemProjectLabels,
 }: CollectionGroupProps) {
   const { t } = useI18n();
   const isUncategorized = collection === null && !groupIdOverride;
@@ -497,6 +500,7 @@ export const CollectionGroup = memo(function CollectionGroup({
       onStopProcess={onSessionStopProcess}
       disableDnd={disableDnd}
       allowPanelSessionDnd={allowPanelSessionDnd}
+      projectLabel={itemProjectLabels?.get(`task:${task.id}`)}
     />
   );
 
@@ -522,6 +526,7 @@ export const CollectionGroup = memo(function CollectionGroup({
       onStopProcess={onSessionStopProcess}
       disableDnd={disableDnd}
       allowPanelSessionDnd={allowPanelSessionDnd}
+      projectLabel={itemProjectLabels?.get(`chat:${session.id}`)}
     />
   );
 

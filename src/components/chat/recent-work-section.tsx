@@ -29,6 +29,8 @@ type RecentWorkSectionProps = Pick<
   | 'onSessionRestartProcess'
 > & {
   items: RecentWorkItem[];
+  /** Label each row with its Project; set where Recent Work spans every Project. */
+  showProjectNames?: boolean;
 };
 
 const noopItemDragStart: CollectionGroupProps['onItemDragStart'] = () => {};
@@ -45,6 +47,7 @@ const noopGroupDrop: CollectionGroupProps['onGroupDrop'] = () => {};
 
 export const RecentWorkSection = memo(function RecentWorkSection({
   items,
+  showProjectNames = false,
   ...groupProps
 }: RecentWorkSectionProps) {
   const { t } = useI18n();
@@ -67,6 +70,11 @@ export const RecentWorkSection = memo(function RecentWorkSection({
     () => items.map((item) => ({ type: item.type, id: item.id })),
     [items],
   );
+
+  const itemProjectLabels = useMemo(() => {
+    if (!showProjectNames) return undefined;
+    return new Map(items.map((item) => [`${item.type}:${item.id}`, item.projectName]));
+  }, [items, showProjectNames]);
 
   if (items.length === 0) return null;
 
@@ -102,6 +110,7 @@ export const RecentWorkSection = memo(function RecentWorkSection({
         headerLabel={t('sidebar.recentWork')}
         hideHeaderActions
         disableAutoExpand
+        itemProjectLabels={itemProjectLabels}
       />
     </div>
   );
