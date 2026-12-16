@@ -31,6 +31,7 @@ function chainGuestOp<T>(terminalId: string, operation: () => Promise<T>): Promi
 export function buildWslClaudeSkillOverlayCreateScript(
   terminalId: string,
   env: NodeJS.ProcessEnv = process.env,
+  progress = false,
 ): string {
   assertSafeTerminalId(terminalId);
   const pluginDir = resolveWslClaudeSkillOverlayDir(terminalId, env);
@@ -48,7 +49,7 @@ export function buildWslClaudeSkillOverlayCreateScript(
     'chmod 600 "$plugin/.claude-plugin/plugin.json"',
     'skills="$plugin/skills"',
     'mkdir -p "$skills"',
-    ...buildPosixTesseraControlSkillMaterialization('skills', env),
+    ...buildPosixTesseraControlSkillMaterialization('skills', env, progress),
     `printf '${OVERLAY_REPORT_LABEL}:%s\n' "$plugin"`,
   ].join('\n');
 }
@@ -123,10 +124,11 @@ export interface WslClaudeSkillOverlay {
 
 export async function createClaudeSkillOverlayInWsl(
   terminalId: string,
+  progress = false,
 ): Promise<WslClaudeSkillOverlay> {
   assertSafeTerminalId(terminalId);
   return chainGuestOp(terminalId, async () => {
-    const stdout = await runWslScript(buildWslClaudeSkillOverlayCreateScript(terminalId));
+    const stdout = await runWslScript(buildWslClaudeSkillOverlayCreateScript(terminalId, process.env, progress));
     const pluginDir = readWslClaudeSkillOverlayReport(stdout);
     if (!pluginDir?.startsWith('/')) {
       throw new Error('Claude WSL skill overlay script did not report a guest path');

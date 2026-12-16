@@ -20,7 +20,7 @@ export function serializeClaudeTesseraPluginManifest(): string {
   return `${JSON.stringify(CLAUDE_TESSERA_PLUGIN_MANIFEST, null, 2)}\n`;
 }
 
-export function createClaudeSkillOverlay(terminalId: string): ClaudeSkillOverlay {
+export function createClaudeSkillOverlay(terminalId: string, progress = false): ClaudeSkillOverlay {
   if (!SAFE_TERMINAL_ID.test(terminalId)) {
     throw new Error('Invalid terminal id for Claude skill overlay');
   }
@@ -36,7 +36,7 @@ export function createClaudeSkillOverlay(terminalId: string): ClaudeSkillOverlay
       serializeClaudeTesseraPluginManifest(),
       { mode: 0o600 },
     );
-    materializeTesseraControlSkill(path.join(pluginDir, 'skills'));
+    materializeTesseraControlSkill(path.join(pluginDir, 'skills'), process.env, progress);
   } catch (error) {
     fs.rmSync(pluginDir, { recursive: true, force: true });
     throw error;

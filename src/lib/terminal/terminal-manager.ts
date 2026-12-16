@@ -765,6 +765,7 @@ export class TerminalManager {
         args: shell.args,
         cwd: shell.cwd,
         displayCwd: shell.displayCwd,
+        env: shell.env,
       }, 'Terminal shell resolved');
       traceTerminalStage('spawn:before', { terminalId: options.terminalId });
       logger.debug({ terminalId: options.terminalId }, 'Terminal spawning PTY');
@@ -784,6 +785,8 @@ export class TerminalManager {
             }
           : {}),
         ...(launchEnv ?? {}),
+        // Last: the resolved args only work with these values in place.
+        ...(shell.env ?? {}),
       };
       const terminalEnv = buildTerminalEnv(
         process.env,
@@ -2769,6 +2772,19 @@ export class TerminalManager {
     const waiters = this.sessionWaiters.get(sessionKey);
     if (!waiters?.delete(waiter)) return false;
     if (waiters.size === 0) this.sessionWaiters.delete(sessionKey);
+    return true;
+  }
+
+  showWorkspaceVideo(sessionId: string, userId: string, surfaceId: string, path: string): boolean {
+    const terminalId = this.sessionBindings.get(this.getSessionKey(userId, sessionId));
+    const runtime = terminalId ? this.getOwnedTerminal(terminalId, userId) : null;
+    if (!runtime || runtime.ended || runtime.closing || runtime.sessionId !== sessionId) return false;
+    const targets = [...runtime.subscribers.values()].filter((subscriber) => subscriber.surfaceId === surfaceId);
+    if (targets.length !== 1) return false;
+    const [target] = targets;
+    this.sendToConnection(target.connectionId, {
+      type: 'terminal_video', terminalId: runtime.terminalId, sessionId, surfaceId: target.surfaceId, path,
+    });
     return true;
   }
 

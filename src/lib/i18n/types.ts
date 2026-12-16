@@ -1,4 +1,12 @@
 export interface I18nMessages {
+  sessionTabs: {
+    containsCurrent: string;
+    current: string;
+    open: string;
+    currentDescription: string;
+    openDescription: string;
+    containsOpen: string;
+  };
   settings: {
     title: string;
     sections: {
@@ -154,6 +162,13 @@ export interface I18nMessages {
     sound: string;
     toast: string;
     aiTitleRefinement: string;
+    summary_purpose: string;
+    summary_progress: string;
+    summary_stage: string;
+    summary_remaining: string;
+    summary_sampled: string;
+    summary_running: string;
+    summary_empty: string;
     aiTitleRefinementDesc: string;
     translate: {
       title: string;
@@ -674,6 +689,7 @@ export interface I18nMessages {
     terminalComposerBlockedLabel: string;
     terminalSendFailed: string;
     terminalInputBar: {
+      jumpToBottom: string;
       label: string;
       placeholder: string;
       send: string;
@@ -780,6 +796,7 @@ export interface I18nMessages {
     sessionClosed: string;
     sessionDeleted: string;
     sessionRenamed: string;
+    sessionTitleChanged: string;
     titleGenerated: string;
     noConversationYet: string;
     projectRemoved: string;
@@ -1057,6 +1074,7 @@ export interface I18nMessages {
     sessionRefPreparing: string;
     sessionRefUnavailable: string;
     unknownError: string;
+    title: string;
   };
   app: {
     title: string;
@@ -1144,11 +1162,16 @@ export interface I18nMessages {
       closeComposer: string;
       reviewFiles: string;
       changedFiles: string;
+      showList: string;
+      showTree: string;
+      expandFolders: string;
+      collapseFolders: string;
       diffStatLabel: string;
       menuLabel: string;
       worktreeFallback: string;
       selectionSummary: string;
       includeFile: string;
+      includeFolder: string;
       selectAll: string;
       deselectAll: string;
       button: string;
@@ -1304,6 +1327,19 @@ export interface I18nMessages {
     };
   };
   imagePanel: {
+    viewMode: string;
+    cardsView: string;
+    listView: string;
+    thumbnailSize: string;
+    sizeSmall: string;
+    sizeMedium: string;
+    sizeLarge: string;
+    imageCount: string;
+    search: string;
+    clearSearch: string;
+    noMatches: string;
+    openDetails: string;
+    backToGallery: string;
     selectSession: string;
     loading: string;
     loadFailed: string;
@@ -1744,6 +1780,45 @@ export interface I18nMessages {
       deleteFailed: string;
       deleteWorktreeFailed: string;
       bulkPartial: string;
+    };
+  };
+  terminalGoal: {
+    label: string;
+    status: {
+      active: string;
+      paused: string;
+      stalled: string;
+      blocked: string;
+      usage_limited: string;
+      budget_limited: string;
+      complete: string;
+      failed: string;
+    };
+    objective: string;
+    lastReason: string;
+    elapsed: string;
+    iterations: string;
+    tokens: string;
+    tokensOfBudget: string;
+    expand: string;
+    collapse: string;
+    dismiss: string;
+    hintClaude: string;
+    hintCodex: string;
+    indicatorActive: string;
+    indicatorPaused: string;
+    indicatorAchieved: string;
+    indicatorFailed: string;
+    history: {
+      title: string;
+      open: string;
+      close: string;
+      ending: {
+        complete: string;
+        failed: string;
+        cleared: string;
+        replaced: string;
+      };
     };
   };
 }

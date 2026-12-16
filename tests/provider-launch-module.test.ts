@@ -354,7 +354,7 @@ test('persisted Claude and Codex selections reach the provider PTY argv', async 
   await launchDetached(manager, 'selected-claude');
 
   const codexShell = captured[0]?.args.join('\n') ?? '';
-  assert.match(codexShell, /exec 'codex' '--model' 'gpt-5\.6-sol'/);
+  assert.match(codexShell, /exec 'codex' '--no-daemon' '--model' 'gpt-5\.6-sol'/);
   assert.match(codexShell, /'--config' 'model_reasoning_effort="high"'/);
   assert.match(codexShell, /'--config' 'service_tier="fast"'/);
 
@@ -930,6 +930,7 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       terminalManager: manager,
       resolveAgentEnvironment: async () => 'wsl',
       resolveTesseraCliEnabled: async () => true,
+      resolveSessionProgressEnabled: async () => true,
       prepareControlCliBridge: async ({ projectId, sessionId }) => ({
         commandPath: `/home/agent/.tessera/control/${sessionId}/tessera`,
         environment: {
@@ -965,6 +966,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       );
 
       let skillPath: string;
+      if (provider === 'claude-code') assert.match(spawned.args.join(' '), /--append-system-prompt.*tessera-session-progress/);
+      if (provider === 'codex') {
+        assert.match(fs.readFileSync(path.join(spawned.env!.CODEX_HOME!, 'AGENTS.md'), 'utf8'), /tessera-session-progress/);
+      }
       if (provider === 'claude-code') {
         const pluginDir = spawned?.args.join(' ').match(/--plugin-dir[^/]*(\/[^'\\ ]+)/)?.[1];
         assert.ok(pluginDir);
@@ -980,6 +985,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
           spawned.env.OPENCODE_CONFIG_DIR,
           'skills/tessera-cli/SKILL.md',
         );
+      }
+      if (provider !== 'opencode') {
+        assert.equal(fs.readFileSync(skillPath.replace('/tessera-cli/', '/tessera-session-progress/'), 'utf8'),
+          fs.readFileSync('skills/tessera-session-progress/SKILL.md', 'utf8'));
       }
       assert.equal(
         fs.readFileSync(skillPath, 'utf8'),
@@ -1065,7 +1074,7 @@ test('fresh and resumed launches preserve each provider wrapper contract', async
       provider: 'codex',
       state: { kind: 'terminal' },
       prompt,
-      expected: /exec 'codex' '--' '-leading-option\nsecond line'/,
+      expected: /exec 'codex' '--no-daemon' '--' '-leading-option\nsecond line'/,
     },
     {
       sessionId: 'contract-opencode-fresh',
@@ -1088,7 +1097,7 @@ test('fresh and resumed launches preserve each provider wrapper contract', async
       sessionId: 'contract-codex-resume',
       provider: 'codex',
       state: { kind: 'terminal', codexSessionId: 'codex-provider-resume' },
-      expected: /exec 'codex' 'resume' 'codex-provider-resume'/,
+      expected: /exec 'codex' '--no-daemon' 'resume' 'codex-provider-resume'/,
     },
     {
       sessionId: 'contract-opencode-resume',

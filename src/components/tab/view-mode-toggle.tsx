@@ -3,6 +3,7 @@
 import { memo } from 'react';
 import { Columns3, List } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SEGMENTED_CONTROL_SELECTED } from '@/components/ui/segmented-control';
 import { useI18n } from '@/lib/i18n';
 import { ShortcutTooltip } from '@/components/keyboard/shortcut-tooltip';
 import type { ViewMode } from '@/stores/board-store';
@@ -35,7 +36,7 @@ export const ViewModeToggle = memo(function ViewModeToggle({
 
   return (
     <div
-      className="flex h-7 shrink-0 items-center rounded-md border border-[color-mix(in_srgb,var(--accent)_28%,var(--divider))] bg-(--input-bg) p-0.5 shadow-sm shadow-black/10"
+      className="flex h-7 shrink-0 items-center rounded-md border border-(--divider) bg-(--input-bg) p-0.5"
       role="group"
       aria-label="View mode"
       data-testid="view-mode-toggle"
@@ -54,8 +55,8 @@ export const ViewModeToggle = memo(function ViewModeToggle({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent)/35',
             shouldShowText ? 'min-w-[3.625rem] px-2' : 'w-6 px-1',
             viewMode === 'list'
-              ? 'bg-(--accent) text-white shadow-sm shadow-black/20'
-              : 'text-(--text-secondary) hover:bg-(--sidebar-active) hover:text-(--text-primary)',
+              ? SEGMENTED_CONTROL_SELECTED
+              : 'text-(--text-muted) hover:text-(--text-secondary)',
           )}
         >
           <List size={14} strokeWidth={2.2} />
@@ -77,8 +78,8 @@ export const ViewModeToggle = memo(function ViewModeToggle({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent)/35',
             shouldShowText ? 'min-w-[3.625rem] px-2' : 'w-6 px-1',
             viewMode === 'board'
-              ? 'bg-(--accent) text-white shadow-sm shadow-black/20'
-              : 'text-(--text-secondary) hover:bg-(--sidebar-active) hover:text-(--text-primary)',
+              ? SEGMENTED_CONTROL_SELECTED
+              : 'text-(--text-muted) hover:text-(--text-secondary)',
           )}
         >
           <Columns3 size={14} strokeWidth={2.2} />

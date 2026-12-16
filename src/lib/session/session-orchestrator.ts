@@ -4,6 +4,7 @@
  * High-level server-side session lifecycle coordinator.
  */
 
+import { terminalManager } from '../terminal/shared-terminal-manager';
 import { ProcessManager } from '../cli/process-manager';
 import * as dbSessions from '../db/sessions';
 import {
@@ -115,8 +116,15 @@ export class SessionOrchestrator {
    * @param userId - User ID from auth
    * @param sessionId - Session ID to rename
    * @param newTitle - New session title
+   * @param options.hasCustomTitle - Pin state to store with the title (default: pinned).
+   *   Undoing an agent title change passes the pre-change state so the pin is left as it was.
    */
-  async renameSession(userId: string, sessionId: string, newTitle: string): Promise<void> {
+  async renameSession(
+    userId: string,
+    sessionId: string,
+    newTitle: string,
+    options: { hasCustomTitle?: boolean } = {},
+  ): Promise<void> {
     // Validate title
     if (newTitle.length > 100) {
       throw new Error('Title too long (max 100 characters)');
@@ -130,7 +138,10 @@ export class SessionOrchestrator {
 
       await syncCodexThreadName(session, newTitle, userId);
       try {
-        dbSessions.updateSession(sessionId, { title: newTitle, has_custom_title: 1 });
+        dbSessions.updateSession(sessionId, {
+          title: newTitle,
+          has_custom_title: options.hasCustomTitle === false ? 0 : 1,
+        });
         syncSingleSessionTaskTitleFromSession(sessionId, newTitle);
       } catch (error) {
         dbSessions.updateSession(sessionId, {
@@ -159,11 +170,14 @@ export class SessionOrchestrator {
    */
   async deleteSession(userId: string, sessionId: string): Promise<void> {
     return withExclusiveTesseraSessionOperation(sessionId, async () => {
+      terminalManager.preventSessionOpen(sessionId, userId);
       try {
         const session = dbSessions.getSession(sessionId);
         if (!session) {
           throw new Error('Session not found');
         }
+
+        await terminalManager.closeSession(sessionId, userId);
 
         // Kill process if running
         const activeProcesses = this.processManager.getUserProcesses(userId);
@@ -200,6 +214,8 @@ export class SessionOrchestrator {
           }, 'Failed to delete session');
 
         throw err;
+      } finally {
+        terminalManager.allowSessionOpen(sessionId, userId);
       }
     });
   }

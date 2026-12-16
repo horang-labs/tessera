@@ -13,7 +13,7 @@ export type WorktreeCreationSource =
 
 export class WorktreeCreationError extends Error {
   constructor(
-    readonly code: 'branch_not_found' | 'branch_already_checked_out',
+    readonly code: 'branch_not_found' | 'branch_already_checked_out' | 'no_commits',
     message: string,
     readonly branchName?: string,
     readonly holderWorktreePath?: string,
@@ -46,6 +46,7 @@ export async function createGitWorktree(options: {
     });
   }
 
+  await assertHasStartPoint(projectDir, source.baseRef, runGit);
   const gitBaseRef = await resolveGitBaseRef(projectDir, source.baseRef, runGit);
 
   await runGit(buildBranchOffArgs(projectDir, worktreePath, branchName, gitBaseRef));
@@ -102,6 +103,29 @@ async function checkoutExistingBranch(options: {
   return { createdBranch: true };
 }
 
+/**
+ * The checkout a new worktree was cut from, when that is another worktree.
+ *
+ * Branching off a local branch that a worktree has checked out means starting
+ * from that worktree, so its ignored files (`.env`, local config) are the ones
+ * preparation should copy, not the project checkout's. Any other start point —
+ * HEAD, a remote-tracking ref, a commit — names no checkout and answers null.
+ * So does the new worktree's own branch: checking out an existing branch makes
+ * the new worktree its holder, and it cannot be its own source.
+ *
+ * The path comes back in Git's spelling, i.e. the agent environment's.
+ */
+export async function findWorktreeHoldingStartPoint(
+  projectDir: string,
+  startPoint: string | null | undefined,
+  newBranchName: string,
+  runGit: GitRunner,
+): Promise<string | null> {
+  const branch = startPoint?.trim().replace(/^refs\/heads\//, '');
+  if (!branch || branch === 'HEAD' || branch === newBranchName) return null;
+  return findWorktreeHoldingBranch(projectDir, branch, runGit);
+}
+
 async function findWorktreeHoldingBranch(
   projectDir: string,
   branchName: string,
@@ -124,6 +148,44 @@ async function findWorktreeHoldingBranch(
   }
 
   return null;
+}
+
+/**
+ * A repository with no commits has nothing to branch from. Git would silently
+ * switch to `--orphan`, which is rejected next to `--no-track`, and even a
+ * successful orphan branch would later share no history with the project's
+ * first commit, so it could never be diffed against or merged into it.
+ *
+ * A start point that does not resolve while HEAD does is a bad ref, not an
+ * empty repository; Git's own message for that is accurate, so it is left to it.
+ */
+async function assertHasStartPoint(
+  projectDir: string,
+  baseRef: string | null,
+  runGit: GitRunner,
+): Promise<void> {
+  if (await commitExists(projectDir, baseRef ?? 'HEAD', runGit)) return;
+  if (baseRef && await commitExists(projectDir, 'HEAD', runGit)) return;
+  throw new WorktreeCreationError(
+    'no_commits',
+    'This repository has no commits yet, so a Worktree cannot be created from it. Make the first commit, then try again.',
+  );
+}
+
+async function commitExists(
+  projectDir: string,
+  rev: string,
+  runGit: GitRunner,
+): Promise<boolean> {
+  try {
+    await runGit([
+      '-C', projectDir, 'rev-parse', '--verify', '--quiet', '--end-of-options',
+      `${rev}^{commit}`,
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function refExists(

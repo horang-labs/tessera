@@ -20,6 +20,8 @@ import { sessionHistory } from '../session-history';
 import { installDiffStatsBroadcast } from '../git/worktree-diff-stats-broadcast';
 import { installGitPanelBroadcast } from '../git/git-panel-broadcast';
 import { bindTerminalRuntimeSender, terminalManager } from '../terminal/shared-terminal-manager';
+import { terminalGoalTracker } from '../terminal/terminal-goal-service';
+import { readEndedTerminalGoals } from '../terminal/terminal-goal-history';
 import { workspaceFileWatchManager } from '../workspace-files/workspace-file-watch-manager';
 import { getGeneratingTitleSessionIds } from './title-generation-state';
 import {
@@ -258,9 +260,10 @@ export class WebSocketServer {
   }
 
   /**
-   * Send message to a specific user (broadcasts to all their connections)
+   * Send message to a specific user (broadcasts to all their connections).
+   * Returns how many open connections it was written to.
    */
-  sendToUser(userId: string, message: ServerTransportMessage): void {
+  sendToUser(userId: string, message: ServerTransportMessage): number {
     sessionHistory.recordTransportMessage(message);
 
     if (message.type === 'rate_limit_update') {
@@ -273,10 +276,11 @@ export class WebSocketServer {
 
     if (!wsSet || wsSet.size === 0) {
       logger.warn({ userId }, 'Cannot send to user, no connections');
-      return;
+      return 0;
     }
 
     const payload = JSON.stringify(message);
+    let sent = 0;
 
     for (const ws of wsSet) {
       if (ws.readyState !== WebSocket.OPEN) continue;
@@ -284,6 +288,7 @@ export class WebSocketServer {
       try {
         const startTime = Date.now();
         ws.send(payload);
+        sent += 1;
         this.recordDiagnosticSend(payload);
         const duration = Date.now() - startTime;
 
@@ -298,6 +303,7 @@ export class WebSocketServer {
           }, 'Failed to send message');
       }
     }
+    return sent;
   }
 
   /** Send a transport message only to the renderer connection that owns a terminal surface. */
@@ -489,6 +495,18 @@ export class WebSocketServer {
     // completed/input-required badges without duplicating other windows.
     for (const message of terminalManager.getSessionStatesForUser(userId)) {
       this.sendToConnection(ws, userId, message);
+    }
+    this.sendToConnection(ws, userId, {
+      type: 'terminal_goal_ended_snapshot',
+      goals: readEndedTerminalGoals(),
+    });
+    for (const { target, goal } of terminalGoalTracker.getGoalsForUser(userId)) {
+      this.sendToConnection(ws, userId, {
+        type: 'terminal_goal',
+        sessionId: target.sessionId,
+        terminalId: target.terminalId,
+        goal,
+      });
     }
 
     // Send cached rate limit data to new connection

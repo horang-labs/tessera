@@ -27,6 +27,10 @@ import {
   getTerminalPromptBounds,
   getTerminalSurface,
 } from '@/lib/terminal/terminal-surface-registry';
+import { PHONE_TOUCH_TARGET, PHONE_TOUCH_TARGET_HEIGHT } from '@/lib/ui/touch-target';
+import { WorkspaceVideoViewer } from '@/components/workspace/workspace-video-viewer';
+import { buildWorkspaceRawFileUrl } from '@/lib/workspace-files/workspace-file-preview';
+import type { TerminalSurfaceSnapshot } from '@/lib/terminal/terminal-surface-registry';
 import { TerminalInputBar } from '@/components/terminal/terminal-input-bar';
 import { uploadTerminalClipboardFile } from '@/lib/terminal/terminal-clipboard-paste';
 import { useIsDark } from '@/hooks/use-is-dark';
@@ -193,7 +197,9 @@ export function TerminalPanel({
     terminalCwd,
     terminalSessionId,
   ]);
+  const [dismissedVideo, setDismissedVideo] = useState<TerminalSurfaceSnapshot['video']>();
   const {
+    video,
     status,
     subtitle,
     isAtBottom,
@@ -537,7 +543,8 @@ export function TerminalPanel({
           <ScrollToBottomButton
             telemetryTarget={{ control: 'terminal.scroll_bottom', surface: 'terminal' }}
             onClick={() => surface.scrollToBottom()}
-            title={t('chat.scrollToBottom')}
+            title={t('chat.terminalInputBar.jumpToBottom')}
+            showLabel={isPhoneViewport}
             testId="terminal-scroll-to-bottom-button"
           />
         )}
@@ -575,6 +582,26 @@ export function TerminalPanel({
           </div>
         )}
       </div>
+      {video && video.sessionId === terminalSessionId && (
+        <div className="shrink-0 bg-(--bg-primary) text-(--text-primary) shadow-lg">
+          {dismissedVideo === video ? (
+            <button type="button" {...telemetryClickAttributes('terminal.action', 'terminal')} className={`w-full truncate p-2 ${PHONE_TOUCH_TARGET_HEIGHT}`} onClick={() => setDismissedVideo(undefined)}>
+              ▶ {video.path.split(/[/\\]/).pop()}
+            </button>
+          ) : (
+            <section aria-label={video.path} className="flex h-[min(48dvh,240px)] flex-col">
+              <header className="flex items-center justify-between gap-2 px-3">
+                <span className="truncate">{video.path.split(/[/\\]/).pop()}</span>
+                <button type="button" {...telemetryClickAttributes('terminal.action', 'terminal')} aria-label={t('common.close')} className={`flex items-center justify-center ${PHONE_TOUCH_TARGET}`} onClick={() => setDismissedVideo(video)}><X size={18} /></button>
+              </header>
+              <div className="min-h-0 flex-1">
+                <WorkspaceVideoViewer key={video.path} active={isTabActive} path={video.path}
+                  rawUrl={buildWorkspaceRawFileUrl({ kind: 'session', id: video.sessionId }, video.path)} />
+              </div>
+            </section>
+          )}
+        </div>
+      )}
       {/* Conditional render for the viewport, never `display: none`: a desktop tree must
           not contain the bar at all. Being on an inactive tab is the other question and
           takes the other answer — the bar stays mounted and drops out of layout, so a
@@ -582,6 +609,7 @@ export function TerminalPanel({
           xterm keeps touch/pointer behavior but yields keyboard ownership to this bar. */}
       {isPhoneViewport && (
         <TerminalInputBar
+          videoSurfaceId={sessionOwned && terminalSessionId ? surface.surfaceId : undefined}
           onSend={handleInputBarSend}
           onAttachImage={handleInputBarImage}
           isTabActive={isTabActive}

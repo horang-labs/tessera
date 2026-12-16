@@ -3,6 +3,7 @@ import type { SessionHistoryEvent } from '@/lib/session-replay-types';
 import type { ProviderRuntimeControls } from '@/lib/session/session-control-types';
 import type { ProviderRateLimitsSnapshot } from '@/lib/status-display/types';
 import type { ContentBlock } from '@/lib/ws/message-types';
+import type { TerminalGoalSnapshot } from '@/types/terminal-goal';
 import type { CliEnvironment } from '../cli-exec';
 import type { ParsedMessage } from './message-types';
 import type {
@@ -213,6 +214,34 @@ export interface CliProvider {
   }): Promise<string | null>;
 
   /**
+   * The transcript file backing a PTY session, as a path this server can open.
+   * Same resolution as `readTerminalTranscriptEvents` — including the bridge
+   * translation — so callers that tail the file read what the chat view reads.
+   */
+  resolveTerminalTranscriptFile?(options: {
+    providerSessionId: string;
+    transcriptPath?: string | null;
+    userId?: string;
+  }): Promise<string | null>;
+
+  /**
+   * Folds one transcript line into the PTY session's `/goal` state. Pure.
+   * Returns `undefined` when the line is unrelated, `null` when it clears the
+   * goal, and the next snapshot otherwise.
+   */
+  /**
+   * Substrings every line `reduceTerminalGoalTranscriptLine` acts on contains.
+   * Lets the reader find candidate lines in raw bytes instead of decoding the
+   * whole transcript — sessions reach gigabytes.
+   */
+  terminalGoalLineMarkers?: readonly string[];
+
+  reduceTerminalGoalTranscriptLine?(
+    current: TerminalGoalSnapshot | null,
+    line: string,
+  ): TerminalGoalSnapshot | null | undefined;
+
+  /**
    * Classifies a provider hook that may belong to a non-active fork child.
    * Returns the child's own details when it is one — `workDir` when the fork
    * runs somewhere other than the parent — and null when it is not.
@@ -225,6 +254,17 @@ export interface CliProvider {
     observedProviderSessionId: string;
     userId?: string;
   }): Promise<{ workDir?: string } | null>;
+
+  /**
+   * Whether the CLI itself holds this conversation in a background job. A
+   * conversation moved to the background changes session id without any
+   * fork link, so a hook reporting it must not be read as a new session on
+   * the PTY. Same filesystem caveat as `resolveBackgroundTerminalSessionFork`.
+   */
+  isTerminalConversationHeldInBackground?(options: {
+    providerSessionId: string;
+    userId?: string;
+  }): Promise<boolean>;
 
   /**
    * Recognizes, from what the PTY currently shows, that the running conversation

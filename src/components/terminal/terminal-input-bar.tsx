@@ -16,6 +16,7 @@ import { PHONE_TOUCH_TARGET, PHONE_TOUCH_TARGET_HEIGHT } from '@/lib/ui/touch-ta
 import { telemetryClickAttributes, telemetryIgnoreAttributes } from '@/lib/telemetry/ui-click';
 
 interface TerminalInputBarProps {
+  videoSurfaceId?: string;
   onSend: (data: string) => boolean;
   onAttachImage: (file: File) => Promise<boolean>;
   /**
@@ -50,6 +51,7 @@ interface TerminalInputBarProps {
  * composition handling is all that is needed.
  */
 export function TerminalInputBar({
+  videoSurfaceId,
   onSend,
   onAttachImage,
   isTabActive = true,
@@ -68,13 +70,13 @@ export function TerminalInputBar({
   }, [onSend]);
 
   const handleSubmit = useCallback(() => {
-    const payload = terminalInputBarTextPayload(text);
+    const payload = terminalInputBarTextPayload(text, videoSurfaceId);
     if (payload === null) return;
     // The text is cleared only once it is on the wire. A send that found no live
     // terminal must not also lose what the user typed — retyping it on a phone is the
     // expensive part.
     if (send(payload)) setText('');
-  }, [send, text]);
+  }, [send, text, videoSurfaceId]);
 
   const handleKey = useCallback((key: TerminalNamedKey) => {
     send(terminalInputBarKeySequence(key));

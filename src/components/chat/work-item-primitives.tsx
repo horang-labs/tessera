@@ -31,7 +31,15 @@ export function getWorktreeIconClass(status: WorkflowStatus): string {
   }
 }
 
+/**
+ * `achieved` / `failed`: the session finished a goal. It only colors the
+ * unread dot — the finished turn reads as a goal finishing, not a plain turn —
+ * and once read the session shows its ordinary dot.
+ */
+export type ItemGoalIndicator = 'active' | 'paused' | 'achieved' | 'failed' | null;
+
 export function ItemStatusIndicator({
+  goal = null,
   hasUnread,
   isAwaitingUser,
   isProcessing,
@@ -41,6 +49,8 @@ export function ItemStatusIndicator({
   size = 'default',
   surface,
 }: {
+  /** A PTY `/goal` in play: replaces the green working spinner with the goal target. */
+  goal?: ItemGoalIndicator;
   hasUnread: boolean;
   isAwaitingUser?: boolean;
   isProcessing: boolean;
@@ -52,7 +62,9 @@ export function ItemStatusIndicator({
   size?: ItemStatusSize;
   surface: ItemSurface;
 }) {
-  if (!isProcessing && !isAwaitingUser && !hasUnread && !isRunning) {
+  // A finished goal marks only the unread dot; once read it is a plain session.
+  if ((goal === 'achieved' || goal === 'failed') && !hasUnread) goal = null;
+  if (!isProcessing && !isAwaitingUser && !hasUnread && !isRunning && !goal) {
     return null;
   }
 
@@ -66,13 +78,8 @@ export function ItemStatusIndicator({
         ? 'ring-1 ring-(--board-card-bg)'
         : 'ring-1 ring-(--sidebar-bg)';
 
-  const status = isAwaitingUser
-    ? 'awaiting-user'
-    : isProcessing && (sessionKind === 'terminal' || !hasUnread)
-      ? 'processing'
-      : hasUnread
-        ? 'unread'
-        : 'running';
+  const showsProcessing = isProcessing && (sessionKind === 'terminal' || !hasUnread);
+  const status = resolveItemStatus({ goal, hasUnread, isAwaitingUser, showsProcessing });
 
   const statusProps = {
     'data-testid': 'item-status-indicator',
@@ -93,7 +100,42 @@ export function ItemStatusIndicator({
     );
   }
 
-  const showsProcessing = isProcessing && (sessionKind === 'terminal' || !hasUnread);
+  if (status === 'goal-ended-unread') {
+    return (
+      <span
+        {...statusProps}
+        data-goal={goal ?? undefined}
+        className={cn(
+          getPlacementClassName(placement, false, isEnlarged),
+          ringClass,
+          // Same size as the unread dot it stands in for.
+          isEnlarged ? 'h-[0.6875rem] w-[0.6875rem]' : 'h-[6px] w-[6px]',
+          'goal-ended goal-ended-unread',
+          goal === 'failed' && 'goal-ended-failed',
+        )}
+      />
+    );
+  }
+
+  if (status === 'goal-processing' || status === 'goal') {
+    return (
+      <span
+        {...statusProps}
+        data-goal={goal ?? undefined}
+        className={cn(
+          getPlacementClassName(placement, status === 'goal-processing', isEnlarged),
+          ringClass,
+          // Same sizes as the working spinner and the unread dot.
+          status === 'goal-processing'
+            ? isEnlarged ? 'h-[0.75rem] w-[0.75rem]' : 'h-[7px] w-[7px]'
+            : isEnlarged ? 'h-[0.6875rem] w-[0.6875rem]' : 'h-[6px] w-[6px]',
+          status === 'goal-processing'
+            ? 'goal-orbit'
+            : cn('goal-target', goal === 'paused' && 'goal-target-paused'),
+        )}
+      />
+    );
+  }
 
   if (showsProcessing) {
     return (
@@ -363,6 +405,41 @@ export function OverflowMenuButton({
       <MoreHorizontal className="h-3.5 w-3.5" />
     </button>
   );
+}
+
+type ItemStatus =
+  | 'awaiting-user'
+  | 'goal-processing'
+  | 'processing'
+  | 'goal-ended-unread'
+  | 'unread'
+  | 'goal'
+  | 'running';
+
+/**
+ * Dot priority. A working goal outranks the plain working spinner (it is the
+ * same turn, said more precisely); an idle goal sits below unread so a finished
+ * turn still asks to be read.
+ */
+export function resolveItemStatus({
+  goal,
+  hasUnread,
+  isAwaitingUser,
+  showsProcessing,
+}: {
+  goal: ItemGoalIndicator;
+  hasUnread: boolean;
+  isAwaitingUser?: boolean;
+  showsProcessing: boolean;
+}): ItemStatus {
+  if (isAwaitingUser) return 'awaiting-user';
+  if (showsProcessing) return goal === 'active' ? 'goal-processing' : 'processing';
+  const goalEnded = goal === 'achieved' || goal === 'failed';
+  // A goal that just finished colors the unread dot instead of the plain
+  // "turn finished" one. Read, it leaves no mark.
+  if (hasUnread) return goalEnded ? 'goal-ended-unread' : 'unread';
+  if (goal && !goalEnded) return 'goal';
+  return 'running';
 }
 
 function getPlacementClassName(

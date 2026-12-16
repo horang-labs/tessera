@@ -1,3 +1,4 @@
+import { PROGRESS_INSTRUCTIONS } from '@/lib/terminal/tessera-control-skill';
 /**
  * Claude Code CLI Adapter
  *
@@ -50,6 +51,7 @@ import { hasClaudeSubscription } from '../../subscription-auth';
 import { buildClaudeRateLimitSnapshot } from '@/lib/status-display/rate-limit-snapshots';
 import {
   createClaudeTerminalSessionObserver,
+  isClaudeSessionInBackgroundJob,
   resolveClaudeBackgroundTerminalSessionFork,
 } from './terminal-session-observer';
 import {
@@ -60,6 +62,7 @@ import {
   fingerprintTranscriptFile,
   resolveClaudeTranscriptPath,
 } from './transcript-path';
+import { CLAUDE_GOAL_LINE_MARKERS, reduceClaudeGoalTranscriptLine } from './goal-transcript';
 
 const CLI_TIMEOUT_MS = 120_000;
 const STATUS_CHECK_TIMEOUT_MS = 5_000;
@@ -146,6 +149,25 @@ export class ClaudeCodeAdapter implements CliProvider {
   createTerminalSessionObserver = createClaudeTerminalSessionObserver;
 
   resolveBackgroundTerminalSessionFork = resolveClaudeBackgroundTerminalSessionFork;
+
+  isTerminalConversationHeldInBackground = isClaudeSessionInBackgroundJob;
+
+  terminalGoalLineMarkers = CLAUDE_GOAL_LINE_MARKERS;
+
+  reduceTerminalGoalTranscriptLine = reduceClaudeGoalTranscriptLine;
+
+  /** The transcript file backing this PTY session (see CliProvider). */
+  async resolveTerminalTranscriptFile(options: {
+    providerSessionId: string;
+    transcriptPath?: string | null;
+    userId?: string;
+  }): Promise<string | null> {
+    return resolveClaudeTranscriptPath({
+      providerSessionId: options.providerSessionId,
+      transcriptPath: options.transcriptPath ?? null,
+      environment: await getAgentEnvironment(options.userId),
+    });
+  }
 
   /** Identity of the transcript file backing this session (see CliProvider). */
   async readTerminalTranscriptFingerprint(options: {
@@ -306,7 +328,7 @@ export class ClaudeCodeAdapter implements CliProvider {
       '--include-partial-messages',
       '--permission-prompt-tool', 'stdio',
       '--allow-dangerously-skip-permissions',
-      '--append-system-prompt', '',
+      '--append-system-prompt', options.managedLaunch?.sessionProgress ? PROGRESS_INSTRUCTIONS : '',
     ];
 
     if (sessionId && resume) {
@@ -494,7 +516,7 @@ export class ClaudeCodeAdapter implements CliProvider {
     model?: string,
   ): Promise<GeneratedText | null> {
     try {
-      const text = await this._callCliRaw(prompt, userId, model ? ['--model', model] : []);
+      const text = await this._callCliRaw(prompt, userId, ['--tools', '', ...(model ? ['--model', model] : [])]);
       return text.trim() ? { text: text.trim() } : null;
     } catch (err) {
       logger.warn({

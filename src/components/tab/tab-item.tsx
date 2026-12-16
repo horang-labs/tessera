@@ -1,5 +1,6 @@
 'use client';
 
+import { SessionProjectBadge } from '@/components/chat/session-project-badge';
 import { memo, useCallback, useRef, useState } from 'react';
 import { cva } from 'class-variance-authority';
 import { Columns2, X } from 'lucide-react';
@@ -285,8 +286,11 @@ export const TabItem = memo(function TabItem({
         .sort()
         .join(',');
 
-  const { hasProcessingSession: isGenerating, hasTerminalProcessingSession } =
-    useSessionProcessingSummary(panelSessionIds ? panelSessionIds.split(',') : []);
+  const {
+    hasProcessingSession: isGenerating,
+    hasTerminalProcessingSession,
+    terminalGoal,
+  } = useSessionProcessingSummary(panelSessionIds ? panelSessionIds.split(',') : []);
 
   const isAwaitingUser = useAnySessionAwaitingUser(
     panelSessionIds ? panelSessionIds.split(',') : [],
@@ -323,12 +327,16 @@ export const TabItem = memo(function TabItem({
     statusKind === 'awaiting'
       ? t('status.inputRequired')
       : statusKind === 'processing'
-        ? t('status.processing')
-        : statusKind === 'unread'
-          ? t('status.unreadNotification')
-          : statusKind === 'running'
-            ? t('status.sessionRunning')
-            : undefined;
+        ? terminalGoal === 'active' ? t('terminalGoal.indicatorActive') : t('status.processing')
+        : statusKind === 'unread' && terminalGoal === 'achieved'
+          ? t('terminalGoal.indicatorAchieved')
+          : statusKind === 'unread' && terminalGoal === 'failed'
+            ? t('terminalGoal.indicatorFailed')
+            : statusKind === 'unread'
+              ? t('status.unreadNotification')
+              : statusKind === 'running'
+                ? t('status.sessionRunning')
+                : undefined;
 
   // Session drag hover state + timer
   const hoverActivateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -601,9 +609,10 @@ export const TabItem = memo(function TabItem({
       aria-grabbed={isDragging || undefined}
       >
       {/* Leading indicator — same dots, colors and priority as the sidebar/board */}
+      <SessionProjectBadge session={session} className="mr-1.5">
       {statusKind && (
         <span
-          className="mr-1.5 flex shrink-0 items-center"
+          className="flex shrink-0 items-center"
           data-testid="tab-item-status"
           data-status={statusKind}
           aria-label={statusLabel}
@@ -617,9 +626,12 @@ export const TabItem = memo(function TabItem({
             placement="inline"
             size="lg"
             surface="sidebar"
+            goal={terminalGoal}
           />
         </span>
       )}
+
+      </SessionProjectBadge>
 
       {/* Title area — truncated with ellipsis (BR-UI-022) */}
       {isEditingTitle ? (

@@ -69,6 +69,7 @@ import { projectViewWorkspaceState } from "@/lib/projects/project-view-workspace
 import { PHONE_VIEWPORT_BREAKPOINT } from "@/lib/viewport/phone-viewport";
 import { readUiStorageItem } from "@/lib/persistence/ui-storage";
 import { TAB_STORE_KEY } from "@/types/tab";
+import { SessionOpenRequestListener } from "@/components/session/session-open-request-listener";
 
 const SIDEBAR_RESIZE_HANDLE_WIDTH = 1;
 const GIT_PANEL_RESIZE_HANDLE_WIDTH = 1;
@@ -123,6 +124,7 @@ export function ChatLayout() {
   const viewMode = useBoardStore((state) => state.viewMode);
   const renderedViewMode = useEffectiveViewMode();
   const peekSessionId = useBoardStore((state) => state.peekSessionId);
+  const peekFileRef = useBoardStore((state) => state.peekFileRef);
   const peekFileSourceSessionId = useBoardStore(
     (state) => state.peekFileRef?.sourceSessionId ?? null,
   );
@@ -168,6 +170,12 @@ export function ChatLayout() {
     )
   );
   const isKanbanPeekMode = renderedViewMode === 'board' && kanbanSessionOpenMode === 'peek';
+  const activeEditorRef = isKanbanPeekMode
+    ? peekFileRef
+    : activePanelSessionId ? parseWorkspaceSpecialSessionId(activePanelSessionId) : null;
+  const activeFileRef = activeEditorRef?.type === 'workspace-file' || activeEditorRef?.type === 'worktree-file'
+    ? activeEditorRef
+    : null;
   const openBoardGitSessionId = peekSessionId ?? peekFileSourceSessionId;
   const activeGitSessionId = isKanbanPeekMode
     ? openBoardGitSessionId
@@ -708,6 +716,7 @@ export function ChatLayout() {
                 </div>
               )}
               <GitPanel
+                activeFileRef={activeFileRef}
                 sessionId={activeGitTargetSessionId}
                 isActive={Boolean(activeGitTargetSessionId)}
                 worktreeId={activeGitWorktreeId}
@@ -726,6 +735,7 @@ export function ChatLayout() {
       </GitPanelControllerProvider>
       <SettingsPanel />
       <ToastContainer />
+      <SessionOpenRequestListener />
       <UpdateNotifier />
       <SelectionActionBar />
     </KeyboardShortcutProvider>

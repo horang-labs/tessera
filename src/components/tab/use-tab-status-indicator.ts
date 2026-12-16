@@ -55,8 +55,11 @@ export function useTabStatusIndicator(tab: Tab, isActive: boolean) {
 
   const sessionIdList = panelSessionIds ? panelSessionIds.split(',') : [];
 
-  const { hasProcessingSession: isProcessing, hasTerminalProcessingSession } =
-    useSessionProcessingSummary(sessionIdList);
+  const {
+    hasProcessingSession: isProcessing,
+    hasTerminalProcessingSession,
+    terminalGoal,
+  } = useSessionProcessingSummary(sessionIdList);
 
   const isAwaitingUser = useAnySessionAwaitingUser(sessionIdList);
 
@@ -83,12 +86,16 @@ export function useTabStatusIndicator(tab: Tab, isActive: boolean) {
     statusKind === 'awaiting'
       ? t('status.inputRequired')
       : statusKind === 'processing'
-        ? t('status.processing')
-        : statusKind === 'unread'
-          ? t('status.unreadNotification')
-          : statusKind === 'running'
-            ? t('status.sessionRunning')
-            : undefined;
+        ? terminalGoal === 'active' ? t('terminalGoal.indicatorActive') : t('status.processing')
+        : statusKind === 'unread' && terminalGoal === 'achieved'
+          ? t('terminalGoal.indicatorAchieved')
+          : statusKind === 'unread' && terminalGoal === 'failed'
+            ? t('terminalGoal.indicatorFailed')
+            : statusKind === 'unread'
+              ? t('status.unreadNotification')
+              : statusKind === 'running'
+                ? t('status.sessionRunning')
+                : undefined;
 
   return {
     statusKind,
@@ -98,5 +105,6 @@ export function useTabStatusIndicator(tab: Tab, isActive: boolean) {
     isRunning,
     hasUnread,
     hasTerminalProcessingSession,
+    terminalGoal,
   };
 }

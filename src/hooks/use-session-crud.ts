@@ -518,9 +518,9 @@ export function useSessionCrud() {
           throw new Error(body.error || t('errors.generateTitleFailed'));
         }
 
-        const result = await response.json() as { title: string };
+        const result = await response.json() as { title: string; hasCustomTitle: boolean };
 
-        sessionStore.updateSessionTitle(sessionId, result.title, true);
+        sessionStore.updateSessionTitle(sessionId, result.title, result.hasCustomTitle);
         useTaskStore.getState().syncLinkedTaskTitle(sessionId, result.title);
 
         void captureTelemetryEvent('ai_title_generation_result', {

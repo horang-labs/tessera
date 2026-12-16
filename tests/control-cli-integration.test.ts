@@ -35,6 +35,27 @@ interface TestRuntime {
   close(): Promise<void>;
 }
 
+test('session progress uses the injected caller and round trips a partial update', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-progress-'));
+  const runtime = await startRuntime(root, 'progress', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
+  const invoke = (args: string[], id = 'caller') => runCli(
+    ['session', 'progress', ...args, '--json', '--control-descriptor', runtime.descriptor.path],
+    { TESSERA_SESSION_ID: id },
+  );
+  try {
+    const saved = await invoke(['update', '--set', 'progress=검증 통과', '--set', 'remaining=']);
+    assert.equal(saved.code, 0, saved.stdout);
+    assert.equal(JSON.parse(saved.stdout).data.card.progress, '검증 통과');
+    assert.equal(JSON.parse(saved.stdout).data.sessionId, 'caller');
+    assert.equal(JSON.parse((await invoke(['get'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(JSON.parse((await invoke(['update', '--set', 'stage=\x1b[2J'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal((await invoke(['update', '--set', 'title=a', '--set', 'title=b'])).code, 2);
+  } finally {
+    await runtime.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the CLI stays pinned to one of two distinguishable runtimes and their Projects', async () => {
   const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-cli-'));
   const runtimeOne = await startRuntime(testRoot, 'one', {
@@ -65,6 +86,18 @@ test('the CLI stays pinned to one of two distinguishable runtimes and their Proj
     assert.equal(JSON.parse(statusOne.stdout).data.instanceId, runtimeOne.descriptor.descriptor.runtimeId);
     assert.equal(JSON.parse(statusTwo.stdout).data.instanceId, runtimeTwo.descriptor.descriptor.runtimeId);
     assert.notEqual(JSON.parse(statusOne.stdout).data.instanceId, JSON.parse(statusTwo.stdout).data.instanceId);
+
+    const videoArgs = ['session', 'open-video', 'phone-panel', '편집본/A 영상.mp4', '--json',
+      '--control-descriptor', runtimeOne.descriptor.path];
+    const caller = { TESSERA_SESSION_ID: 'phone-session' };
+    assert.equal((await runCli(videoArgs, caller)).code, 0);
+    assert.deepEqual(runtimeOne.sessionControls, [{
+      sessionId: 'phone-session', kind: 'open-video',
+      value: { surfaceId: 'phone-panel', path: '편집본/A 영상.mp4' },
+    }]);
+    videoArgs[3] = '../private.mp4';
+    assert.equal((await runCli(videoArgs, caller)).code, 1);
+    assert.equal(runtimeOne.sessionControls.length, 1);
 
     const listOne = await runCli([
       'project', 'list', '--json', '--control-descriptor', runtimeOne.descriptor.path,
@@ -625,6 +658,90 @@ test('the CLI creates, starts, launches, lists, and shows detached Sessions with
   }
 });
 
+test('the CLI archives an exact Session through its selected runtime', async () => {
+  const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-archive-'));
+  const project = { id: 'archive-project', decodedPath: '/archive', displayName: 'Archive', visible: true };
+  const worktree: ControlWorktreeRecord = {
+    worktreeId: 'wt_archive', projectId: project.id, title: 'Archive', branch: 'feature/archive',
+    filesystemPath: '/archive/worktree', preparationStatus: 'succeeded', preparationPhase: 'before', sessions: [],
+  };
+  const runtime = await startRuntime(testRoot, 'archive', project, [worktree]);
+  try {
+    const created = await runCli(['session', 'create', '--worktree', worktree.worktreeId,
+      '--provider', 'claude-code', '--json', '--control-descriptor', runtime.descriptor.path]);
+    const sessionId = JSON.parse(created.stdout).data.sessionId;
+    const archived = await runCli(['session', 'archive', sessionId, '--json',
+      '--control-descriptor', runtime.descriptor.path]);
+    assert.equal(archived.code, 0, archived.stdout);
+    assert.deepEqual(JSON.parse(archived.stdout), {
+      ok: true, apiVersion: 1, data: { sessionId, archived: true, worktreeRemoved: false },
+    });
+    assert.equal(archived.stderr, '');
+    const human = await runCli(['session', 'archive', sessionId, '--control-descriptor', runtime.descriptor.path]);
+    assert.equal(human.code, 0);
+    assert.equal(human.stdout, `Archived Session ${sessionId}\n`);
+    assert.deepEqual(runtime.sessionControls, [
+      { sessionId, kind: 'archive' }, { sessionId, kind: 'archive' },
+    ]);
+    for (const args of [[], [sessionId, 'extra'], ['--force'], [' '], [sessionId, '--restore'],
+      [sessionId, '--json', '--json']]) {
+      const result = await runCli(['session', 'archive', ...args, '--json',
+        '--control-descriptor', runtime.descriptor.path]);
+      assert.equal(result.code, 2);
+      assert.equal(JSON.parse(result.stdout).error.code, 'INVALID_USAGE');
+    }
+    assert.equal(runtime.sessionControls.length, 2);
+    const help = await runCli(['session', 'archive', '--help']);
+    assert.equal(help.code, 0);
+    assert.match(help.stdout, /session archive <session-id> \[--json\]/);
+  } finally {
+    await runtime.close();
+    await fs.rm(testRoot, { recursive: true, force: true });
+  }
+});
+
+test('the CLI deletes an exact Session through its selected runtime', async () => {
+  const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-delete-'));
+  const project = { id: 'delete-project', decodedPath: '/delete', displayName: 'Archive', visible: true };
+  const worktree: ControlWorktreeRecord = {
+    worktreeId: 'wt_delete', projectId: project.id, title: 'Archive', branch: 'feature/delete',
+    filesystemPath: '/delete/worktree', preparationStatus: 'succeeded', preparationPhase: 'before', sessions: [],
+  };
+  const runtime = await startRuntime(testRoot, 'delete', project, [worktree]);
+  try {
+    const created = await runCli(['session', 'create', '--worktree', worktree.worktreeId,
+      '--provider', 'claude-code', '--json', '--control-descriptor', runtime.descriptor.path]);
+    const sessionId = JSON.parse(created.stdout).data.sessionId;
+    const deleted = await runCli(['session', 'delete', sessionId, '--json',
+      '--control-descriptor', runtime.descriptor.path]);
+    assert.equal(deleted.code, 0, deleted.stdout);
+    assert.deepEqual(JSON.parse(deleted.stdout), {
+      ok: true, apiVersion: 1, data: { sessionId, deleted: true, worktreeRemoved: false },
+    });
+    assert.equal(deleted.stderr, '');
+    const human = await runCli(['session', 'delete', sessionId, '--control-descriptor', runtime.descriptor.path]);
+    assert.equal(human.code, 0);
+    assert.equal(human.stdout, `Deleted Session ${sessionId}\n`);
+    assert.deepEqual(runtime.sessionControls, [
+      { sessionId, kind: 'delete' }, { sessionId, kind: 'delete' },
+    ]);
+    for (const args of [[], [sessionId, 'extra'], ['--force'], [' '], [sessionId, '--restore'],
+      [sessionId, '--json', '--json']]) {
+      const result = await runCli(['session', 'delete', ...args, '--json',
+        '--control-descriptor', runtime.descriptor.path]);
+      assert.equal(result.code, 2);
+      assert.equal(JSON.parse(result.stdout).error.code, 'INVALID_USAGE');
+    }
+    assert.equal(runtime.sessionControls.length, 2);
+    const help = await runCli(['session', 'delete', '--help']);
+    assert.equal(help.code, 0);
+    assert.match(help.stdout, /session delete <session-id> \[--json\]/);
+  } finally {
+    await runtime.close();
+    await fs.rm(testRoot, { recursive: true, force: true });
+  }
+});
+
 test('Session commands reject malformed success DTOs before JSON or human rendering', async () => {
   const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-session-dto-'));
   const session = {
@@ -662,6 +779,8 @@ test('Session commands reject malformed success DTOs before JSON or human render
       ['session', 'prompt', 'session-valid-shape', '--text', 'hello'],
       ['session', 'send-keys', 'session-valid-shape', 'enter'],
       ['session', 'stop', 'session-valid-shape'],
+      ['session', 'archive', 'session-valid-shape'],
+      ['session', 'delete', 'session-valid-shape'],
       [
         'session', 'launch', '--worktree', 'wt_valid_shape', '--provider', 'codex',
         '--no-prompt',
@@ -687,6 +806,28 @@ test('Session commands reject malformed success DTOs before JSON or human render
       human.stderr,
       'error: The selected Tessera runtime returned an invalid response.\n',
     );
+  } finally {
+    await runtime.close();
+    await fs.rm(testRoot, { recursive: true, force: true });
+  }
+});
+
+test('archive projects its receipt and rejects an invalid archive result in human output', async () => {
+  const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-archive-receipt-'));
+  const data = { sessionId: 'archive-target', archived: true, worktreeRemoved: false, providerState: 'private' };
+  const runtime = await startResponseRuntime(testRoot, 'receipt', () => ({ ok: true, apiVersion: 1, data }));
+  try {
+    const args = ['session', 'archive', 'archive-target', '--control-descriptor', runtime.descriptor.path];
+    const json = await runCli([...args, '--json']);
+    assert.equal(json.code, 0);
+    assert.deepEqual(JSON.parse(json.stdout).data, {
+      sessionId: 'archive-target', archived: true, worktreeRemoved: false,
+    });
+    data.worktreeRemoved = true;
+    const human = await runCli(args);
+    assert.equal(human.code, 1);
+    assert.equal(human.stdout, '');
+    assert.equal(human.stderr, 'error: The selected Tessera runtime returned an invalid response.\n');
   } finally {
     await runtime.close();
     await fs.rm(testRoot, { recursive: true, force: true });
@@ -822,6 +963,12 @@ async function startRuntime(
     runtimeDirectory: path.join(testRoot, label),
   });
   const serviceOptions = {
+    sessionProgress: async (sessionId: string, fields?: import('../src/lib/control/service').SessionProgressPatch) => ({
+      sessionId, title: 'Pinned', titlePinned: true, card: {
+        purpose: '', progress: '', stage: '', remaining: '', ...fields,
+        title: 'Pinned', updatedAt: new Date().toISOString(), sampled: false,
+      },
+    }),
     appVersion: PACKAGE_VERSION,
     runtimeId: descriptor.descriptor.runtimeId,
     projects: {
@@ -873,6 +1020,10 @@ async function startRuntime(
       ),
     },
     sessionMutator: {
+      delete: async (sessionId: string) => { sessionControls.push({ sessionId, kind: 'delete' }); },
+      archive: async (sessionId: string) => {
+        sessionControls.push({ sessionId, kind: 'archive' });
+      },
       create: async (request: {
         worktreeId: string;
         provider: string;
@@ -986,7 +1137,14 @@ async function startRuntime(
     },
   };
   const service = createControlService(serviceOptions as Parameters<typeof createControlService>[0]);
-  requestHandler = createControlHttpHandler({ descriptor: descriptor.descriptor, service });
+  requestHandler = createControlHttpHandler({
+    descriptor: descriptor.descriptor,
+    service,
+    showWorkspaceVideo: async (sessionId, surfaceId, path) => {
+      sessionControls.push({ sessionId, kind: 'open-video', value: { surfaceId, path } });
+      return true;
+    },
+  });
 
   return {
     descriptor,

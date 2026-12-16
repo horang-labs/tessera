@@ -1,11 +1,15 @@
 'use client';
 
+import { getSessionTabGroupState } from '@/lib/workspace-tabs/session-tab-state';
+import { useSessionTabState } from '@/hooks/use-session-tab-state';
+import { SessionTabLabel } from './session-tab-label';
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import {
   Archive,
   Check,
+  ChevronRight,
   CircleStop,
   ExternalLink,
   FolderGit2,
@@ -72,12 +76,17 @@ import {
   useIsSessionProcessing,
   useSessionProcessingSummary,
 } from '@/hooks/use-session-processing';
+import { useTerminalGoalIndicator } from '@/hooks/use-terminal-goal-indicator';
+import { GoalTitleTicker, useHasActiveGoalObjective } from './goal-title-ticker';
 import { resolveSessionRuntimePresentation } from '@/lib/session/session-runtime-presentation';
 import {
+  SIDEBAR_TREE_CHEVRON,
+  SIDEBAR_TREE_CHILD_INDENT,
+  SIDEBAR_TREE_INDENT_GUIDE,
   SIDEBAR_TREE_LEADING_SLOT,
   SIDEBAR_TREE_ROW_GUTTER,
-  SIDEBAR_TREE_WORKTREE_CHILD_BRANCH,
-  SIDEBAR_TREE_WORKTREE_CHILD_CONNECTOR_OFFSET,
+  SIDEBAR_TREE_ROW_SPACING,
+  SIDEBAR_TREE_TWISTIE_SLOT,
 } from './sidebar-tree-layout';
 import type { AgentExecutionMode } from '@/lib/session/agent-execution-mode';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
@@ -101,11 +110,6 @@ type ItemContextMenuHandler = (
   isSubSession?: boolean,
 ) => void;
 
-const TASK_TITLE_ACTION_MASK =
-  'linear-gradient(to right, #000 0%, #000 calc(100% - 4.75rem), rgba(0,0,0,0.35) calc(100% - 3.25rem), transparent calc(100% - 2.75rem), transparent 100%)';
-const TASK_TITLE_ACTION_MASK_WITH_STOP =
-  'linear-gradient(to right, #000 0%, #000 calc(100% - 5.75rem), rgba(0,0,0,0.35) calc(100% - 4.25rem), transparent calc(100% - 3rem), transparent 100%)';
-
 const COLLECTION_PROVIDER_MARK_CLASS = 'h-3.5 w-3.5 rounded-[3px]';
 const COLLECTION_PROVIDER_ICON_CLASS = 'h-2 w-2';
 
@@ -116,13 +120,8 @@ function getSidebarActionSurface({
   isActive: boolean;
   isSelected: boolean;
 }): string {
-  if (isSelected) {
-    return 'color-mix(in srgb, var(--accent) 8%, var(--board-bg))';
-  }
-
-  if (isActive) {
-    return 'color-mix(in srgb, var(--accent) 10%, var(--board-bg))';
-  }
+  if (isActive) return 'var(--session-tab-current-bg)';
+  if (isSelected) return 'color-mix(in srgb, var(--accent) 8%, var(--board-bg))';
 
   return 'var(--sidebar-hover)';
 }
@@ -572,9 +571,13 @@ function SubSessionRow({
   const [isHovered, setIsHovered] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const isActive = sess.id === activeSessionId;
+  const tabState = useSessionTabState(sess.id);
   const isSelected = useSelectionStore((state) => state.selectedIds.has(sess.id));
   const showProviderIcons = useSettingsStore((state) => state.settings.showProviderIcons);
   const isProcessing = useIsSessionProcessing(sess.id, sess.kind);
+  const goalIndicator = useTerminalGoalIndicator(sess.id);
+  const subSessionIds = useMemo(() => [sess.id], [sess.id]);
+  const hasGoalTicker = useHasActiveGoalObjective(subSessionIds);
   const isAwaitingUser = useIsSessionAwaitingUser(sess.id, sess.kind);
   const liveSession = useProjectViewSession(sess.id, task.projectViewId);
   const runtimePresentation = resolveSessionRuntimePresentation({
@@ -628,13 +631,16 @@ function SubSessionRow({
 
   return (
     <div
+      data-session-tab-state={tabState}
       className={cn(
-        'group/sub relative my-px flex items-center gap-1.5 rounded px-2 py-1 text-[0.75rem] transition-colors duration-150',
+        'session-tab-surface group/sub relative flex items-center rounded-md text-[0.8125rem] leading-snug transition-colors duration-150',
+        SIDEBAR_TREE_ROW_GUTTER,
+        SIDEBAR_TREE_ROW_SPACING,
         isRenaming ? 'cursor-default' : 'cursor-grab active:cursor-grabbing',
         reorder?.draggingSessionId === sess.id && 'opacity-40',
         isSelected
           ? 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-(--sidebar-text-active) ring-1 ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]'
-          : isActive
+          : tabState === 'current'
             ? 'bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--sidebar-text-active) ring-1 ring-inset ring-[color-mix(in_srgb,var(--accent)_22%,transparent)]'
             : 'text-(--sidebar-text) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
       )}
@@ -669,7 +675,9 @@ function SubSessionRow({
         event.stopPropagation();
         onContextMenu?.(event, 'chat', sess.id, collectionId, true);
       }}
-      data-session-id={sess.id}
+      data-summary-session={sess.id}
+        data-session-id={sess.id}
+      data-session-range-id={sess.id}
       data-testid={`collection-subsession-${sess.id}`}
       data-drop-position={dropPosition ?? undefined}
     >
@@ -681,18 +689,9 @@ function SubSessionRow({
           )}
         />
       )}
-      <div className={cn(
-        'absolute top-1/2 h-px w-[10px] bg-(--divider)',
-        SIDEBAR_TREE_WORKTREE_CHILD_CONNECTOR_OFFSET,
-      )} />
-      {isActive && (
-        <div className={cn(
-          'absolute top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-(--accent)',
-          SIDEBAR_TREE_WORKTREE_CHILD_CONNECTOR_OFFSET,
-        )} />
-      )}
+      <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
       {showProviderIcons ? (
-        <span className="relative flex shrink-0 items-center">
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
           <ProviderLogoMark
             providerId={sess.provider}
             className={COLLECTION_PROVIDER_MARK_CLASS}
@@ -707,18 +706,20 @@ function SubSessionRow({
             sessionKind={liveSession?.kind ?? sess.kind}
             placement="corner"
             surface="sidebar"
+            goal={goalIndicator}
           />
         </span>
       ) : (
-        <span className="relative flex w-1.5 shrink-0 items-center">
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
           <ItemStatusIndicator
             isProcessing={isProcessing}
             isAwaitingUser={isAwaitingUser}
             hasUnread={hasUnread}
             isRunning={runtimePresentation.showRunning}
             sessionKind={liveSession?.kind ?? sess.kind}
-            placement="leading"
+            placement="inline"
             surface="sidebar"
+            goal={goalIndicator}
           />
         </span>
       )}
@@ -731,11 +732,22 @@ function SubSessionRow({
           onValueChange={setRenameValue}
           onConfirm={confirmRename}
           onCancel={cancelRename}
-          className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.75rem] text-(--sidebar-text-active) outline-none"
+          className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] text-(--sidebar-text-active) outline-none"
         />
       ) : (
-        <span className="min-w-0 flex-1 truncate">{sess.title}</span>
+        hasGoalTicker ? (
+          // The title keeps its own width; the goal text takes the room left,
+          // or its own line under the title when that room is too narrow.
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+            <span data-session-tab-current={tabState === 'current'} className="session-tab-title goal-title min-w-0 flex-initial truncate">{sess.title}</span>
+            <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />
+          </span>
+        ) : (
+          <span data-session-tab-current={tabState === 'current'} className="session-tab-title min-w-0 flex-1 truncate">{sess.title}</span>
+        )
       )}
+
+      {!isRenaming && <SessionTabLabel state={tabState} />}
 
       {!isRenaming && (
         // Row actions.
@@ -744,7 +756,12 @@ function SubSessionRow({
         // carries them via onContextMenu), and the kebab itself is always
         // visible. Hover on touch is unreliable and, when it does fire on tap,
         // races the row's own onClick that opens the session.
-        <div className="flex shrink-0 items-center gap-0.5 sm:absolute sm:inset-y-0 sm:right-2 sm:z-10">
+        <div className={cn(
+          'flex shrink-0 items-center gap-0.5',
+          // Keep revealed actions in the flex layout so the title truncates
+          // before them instead of painting underneath the buttons.
+          !isHovered && 'sm:hidden',
+        )}>
           {runtimePresentation.canStop && onStopProcess && (
             <StopProcessButton
               telemetryControl="task.stop"
@@ -801,6 +818,19 @@ function SubSessionRow({
   );
 }
 
+function ItemProjectLabel({ label, testId }: { label?: string; testId: string }) {
+  if (!label) return null;
+  return (
+    <span
+      className="block min-w-0 basis-full truncate text-[0.6875rem] leading-snug text-(--text-secondary)"
+      title={label}
+      data-testid={testId}
+    >
+      {label}
+    </span>
+  );
+}
+
 export function TaskItemRow({
   task,
   activeSessionId,
@@ -824,6 +854,7 @@ export function TaskItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   task: TaskEntity;
   activeSessionId: string | null;
@@ -848,6 +879,8 @@ export function TaskItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const { t } = useI18n();
   const [isHovered, setIsHovered] = useState(false);
@@ -856,7 +889,10 @@ export function TaskItemRow({
   const [providerMenuAnchor, setProviderMenuAnchor] = useState<DOMRect | null>(null);
   const showProviderIcons = useSettingsStore((state) => state.settings.showProviderIcons);
   const density = getLinkedWorktreeDensity(task.sessions);
-  const isExpanded = density === 'expanded';
+  const isCollapsed = useBoardStore((state) => state.collapsedTasks[task.id] ?? false);
+  const toggleTaskCollapse = useBoardStore((state) => state.toggleTaskCollapse);
+  const isExpandable = density === 'expanded';
+  const isExpanded = isExpandable && !isCollapsed;
   const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const activeTabId = useTabStore((state) => state.activeTabId);
@@ -879,6 +915,9 @@ export function TaskItemRow({
     activePanelWorktreeId,
     peekWorktreeId,
   });
+  const taskTabState = useSessionTabState(task.sessions.map((session) => session.id));
+  const visibleTaskTabState = useSessionTabState(visibleSessions.map((session) => session.id));
+  const tabState = getSessionTabGroupState(taskTabState, visibleTaskTabState, isExpanded);
   const isPending = task.isPending === true;
   const hasPreparationBadge = resolvePreparationBadge(
     task.preparationStatus ?? 'never_run',
@@ -893,9 +932,12 @@ export function TaskItemRow({
       : false,
   );
   const hoverActionFadeStyle = getSidebarHoverActionFadeStyle(
-    getSidebarActionSurface({ isActive: isTaskActive, isSelected }),
+    tabState !== 'current' && isTaskActive
+      ? 'color-mix(in srgb, var(--accent) 10%, var(--board-bg))'
+      : getSidebarActionSurface({ isActive: tabState === 'current', isSelected }),
   );
   const taskSessionIds = task.sessions.map((session) => session.id);
+  const hasActiveGoal = useHasActiveGoalObjective(taskSessionIds);
   const resolvedTaskSessions = useProjectViewSessions(taskSessionIds, task.projectViewId);
   const resolvedTaskSessionsById = new Map(
     resolvedTaskSessions.map((session) => [session.id, session]),
@@ -910,6 +952,7 @@ export function TaskItemRow({
   const {
     hasProcessingSession,
     hasTerminalProcessingSession,
+    terminalGoal,
   } = useSessionProcessingSummary(task.sessions);
   const hasAwaitingUserSession = useAnySessionAwaitingUser(task.sessions);
   const hasCanonicalUnreadSession = useAnyProjectViewSessionUnread(
@@ -936,12 +979,6 @@ export function TaskItemRow({
     density === 'composite' && allowPanelSessionDnd && primarySessionId && !isRenaming && !isPending,
   );
   const canDrag = canCollectionDnd || canPanelSessionDnd;
-  const titleFadeStyle: React.CSSProperties | undefined = isHovered && !isRenaming
-    ? {
-        WebkitMaskImage: hasVisibleRuntimeSession ? TASK_TITLE_ACTION_MASK_WITH_STOP : TASK_TITLE_ACTION_MASK,
-        maskImage: hasVisibleRuntimeSession ? TASK_TITLE_ACTION_MASK_WITH_STOP : TASK_TITLE_ACTION_MASK,
-      }
-    : undefined;
 
   const handleArchive = useCallback(() => {
     void useTaskStore.getState().toggleTaskArchive(task.id, true);
@@ -1063,6 +1100,7 @@ export function TaskItemRow({
             sessionKind={hasTerminalProcessingSession ? 'terminal' : undefined}
             placement="corner"
             surface="sidebar"
+            goal={terminalGoal}
           />
         )}
         {task.worktreeMissing && (
@@ -1092,13 +1130,15 @@ export function TaskItemRow({
           setIsHovered(false);
           resetArchiveConfirm();
         }}
+        data-session-tab-state={tabState}
         className={cn(
-          'group/task relative flex select-none items-center gap-2 rounded-lg py-1.5 transition-all duration-150 max-sm:pr-14',
+          'session-tab-surface group/task relative flex select-none items-center rounded-md transition-all duration-150 max-sm:pr-14',
           SIDEBAR_TREE_ROW_GUTTER,
+          SIDEBAR_TREE_ROW_SPACING,
           canDrag && 'cursor-grab',
           isSelected
             ? 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-(--sidebar-text-active) ring-1 ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]'
-            : isTaskActive
+            : tabState === 'current' || isTaskActive
               ? 'bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--sidebar-text-active) ring-1 ring-inset ring-[color-mix(in_srgb,var(--accent)_22%,transparent)]'
               : 'text-(--sidebar-text) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
           isDragging && 'cursor-grabbing opacity-35 scale-[0.97]',
@@ -1117,12 +1157,35 @@ export function TaskItemRow({
           event.preventDefault();
           onContextMenu(event, 'task', task.id, task.collectionId ?? null);
         }}
+        data-summary-session={task.sessions.length === 1 ? task.sessions[0]?.id : undefined}
         data-session-id={task.sessions[0]?.id}
+        // Only a composite row stands for its Session; an expanded header
+        // selects the Worktree and its Sessions are the rows below it.
+        data-session-range-id={density === 'composite' ? primarySessionId : undefined}
         data-worktree-id={task.worktreeId}
         data-linked-worktree-density={density}
-        aria-current={isTaskActive ? 'true' : undefined}
+        aria-current={isTaskActive || tabState === 'current' ? 'true' : undefined}
         data-testid={`collection-task-${task.id}`}
       >
+        <span className={SIDEBAR_TREE_TWISTIE_SLOT}>
+          {isExpandable && (
+            <button
+              {...telemetryClickAttributes('collection.task.toggle_collapse', 'workspace_list')}
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleTaskCollapse(task.id);
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-sm hover:bg-(--sidebar-hover)"
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? 'Collapse sessions' : 'Expand sessions'}
+              data-testid={`collection-task-twistie-${task.id}`}
+            >
+              <ChevronRight className={cn(SIDEBAR_TREE_CHEVRON, isExpanded && 'rotate-90')} />
+            </button>
+          )}
+        </span>
         {/* Pending, preparation, and ready states share one slot so the title stays put. */}
         <span className={SIDEBAR_TREE_LEADING_SLOT}>
           {hasPreparationBadge ? (
@@ -1147,6 +1210,7 @@ export function TaskItemRow({
                 sessionKind={hasTerminalProcessingSession ? 'terminal' : undefined}
                 placement="corner"
                 surface="sidebar"
+                goal={terminalGoal}
               />
             </span>
           ) : task.worktreeId || task.worktreeBranch ? (
@@ -1161,6 +1225,7 @@ export function TaskItemRow({
                 sessionKind={hasTerminalProcessingSession ? 'terminal' : undefined}
                 placement="inline"
                 surface="sidebar"
+                goal={terminalGoal}
               />
             </span>
           ) : null}
@@ -1178,21 +1243,27 @@ export function TaskItemRow({
               className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
             />
           ) : (
-            <span
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span data-session-tab-current={tabState === 'current'}
               className={cn(
-                'block truncate text-[0.8125rem] font-medium leading-snug text-(--sidebar-text-active)',
-                (isGeneratingTitle || isPending) && 'title-generating'
+                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title'
               )}
               style={
                 isGeneratingTitle || isPending
-                  ? { ...titleFadeStyle, ...getTitleGeneratingStyle(task.id) }
-                  : titleFadeStyle
+                  ? getTitleGeneratingStyle(task.id)
+                  : undefined
               }
             >
               {task.title}
             </span>
+            <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />
+            <ItemProjectLabel label={projectLabel} testId={`collection-task-project-${task.id}`} />
+            </span>
           )}
         </div>
+
+        {!isRenaming && <SessionTabLabel state={tabState} grouped={isExpanded} />}
 
         {/* Diff stats + worktree mark grouped tight on the trailing edge: a
             single gap to the title, minimal internal spacing, so the title keeps
@@ -1217,7 +1288,7 @@ export function TaskItemRow({
             // on touch is unreliable and, when it fires from a tap, races the
             // row's own onClick that opens the session. Stop/archive drop into
             // the kebab menu on phone (see max-sm:hidden below).
-            'absolute inset-y-0 right-0 flex items-start justify-end rounded-r-lg pr-1.5 pt-1.5 transition-opacity duration-150',
+            'absolute inset-y-0 right-0 flex items-center justify-end rounded-r-md pr-1.5 transition-opacity duration-150',
             hasVisibleRuntimeSession ? 'w-28' : 'w-24',
             'max-sm:opacity-100 max-sm:pointer-events-auto',
             isHovered && !isRenaming
@@ -1227,7 +1298,7 @@ export function TaskItemRow({
         >
           <div
             aria-hidden
-            className="absolute inset-y-0 right-0 w-full rounded-r-lg max-sm:hidden"
+            className="absolute inset-y-0 right-0 w-full rounded-r-md max-sm:hidden"
             style={hoverActionFadeStyle}
           />
           <div className="relative flex pointer-events-auto items-center gap-0.5">
@@ -1296,7 +1367,7 @@ export function TaskItemRow({
 
       {isExpanded && (
         <div
-          className={cn('relative', SIDEBAR_TREE_WORKTREE_CHILD_BRANCH)}
+          className={cn('relative space-y-px', SIDEBAR_TREE_CHILD_INDENT)}
           onDragOver={(event) => {
             if (!event.dataTransfer.types.includes(COLLECTION_ITEM_DND_MIME)) return;
 
@@ -1311,7 +1382,7 @@ export function TaskItemRow({
             }
           }}
         >
-          <div className="absolute bottom-2 left-0 top-0 w-px bg-(--divider)" />
+          <div aria-hidden className={SIDEBAR_TREE_INDENT_GUIDE} />
           {visibleSessions.map((session) => (
             <SubSessionRow
               key={session.id}
@@ -1338,7 +1409,7 @@ export function TaskItemRow({
                 event.stopPropagation();
                 toggle();
               }}
-              className="w-full px-2 py-1 text-left text-[0.6875rem] text-(--text-muted) hover:text-(--sidebar-text-active)"
+              className="w-full py-1 pl-7 pr-2 text-left text-[0.6875rem] text-(--text-muted) hover:text-(--sidebar-text-active)"
               data-testid={`collection-task-show-more-${task.id}`}
             >
               {revealed ? t('task.showLess') : t('task.showMore', { count: hiddenCount })}
@@ -1382,6 +1453,7 @@ export function ChatItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   session: UnifiedSession;
   activeSessionId: string | null;
@@ -1402,12 +1474,18 @@ export function ChatItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const isActive = session.id === activeSessionId;
+  const tabState = useSessionTabState(session.id);
   const isSelected = useSelectionStore((state) => state.selectedIds.has(session.id));
   const showProviderIcons = useSettingsStore((state) => state.settings.showProviderIcons);
   const [isHovered, setIsHovered] = useState(false);
   const isProcessing = useIsSessionProcessing(session.id, session.kind);
+  const goalIndicator = useTerminalGoalIndicator(session.id);
+  const chatSessionIds = useMemo(() => [session.id], [session.id]);
+  const hasActiveGoal = useHasActiveGoalObjective(chatSessionIds);
   const isAwaitingUser = useIsSessionAwaitingUser(session.id, session.kind);
   const liveSession = useProjectViewSession(session.id);
   const liveIsRunning = liveSession?.isRunning ?? session.isRunning;
@@ -1449,15 +1527,9 @@ export function ChatItemRow({
     onRenameComplete,
   });
   const hoverActionFadeStyle = getSidebarHoverActionFadeStyle(
-    getSidebarActionSurface({ isActive, isSelected }),
+    getSidebarActionSurface({ isActive: tabState === 'current', isSelected }),
   );
   const canDrag = (!disableDnd || allowPanelSessionDnd) && !isRenaming;
-  const titleFadeStyle: React.CSSProperties | undefined = isHovered && !isRenaming
-    ? {
-        WebkitMaskImage: runtimePresentation.canStop ? TASK_TITLE_ACTION_MASK_WITH_STOP : TASK_TITLE_ACTION_MASK,
-        maskImage: runtimePresentation.canStop ? TASK_TITLE_ACTION_MASK_WITH_STOP : TASK_TITLE_ACTION_MASK,
-      }
-    : undefined;
   const handleStopProcess = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     event.preventDefault();
@@ -1489,13 +1561,15 @@ export function ChatItemRow({
           setIsHovered(false);
           resetArchiveConfirm();
         }}
+        data-session-tab-state={tabState}
         className={cn(
-          'group/chat relative flex select-none items-center gap-2 rounded-lg py-1.5 transition-all duration-150 max-sm:pr-10',
+          'session-tab-surface group/chat relative flex select-none items-center rounded-md transition-all duration-150 max-sm:pr-10',
           SIDEBAR_TREE_ROW_GUTTER,
+          SIDEBAR_TREE_ROW_SPACING,
           canDrag && 'cursor-grab',
           isSelected
             ? 'bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-(--sidebar-text-active) ring-1 ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]'
-            : isActive
+            : tabState === 'current'
               ? 'bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--sidebar-text-active) ring-1 ring-inset ring-[color-mix(in_srgb,var(--accent)_22%,transparent)]'
               : 'text-(--sidebar-text) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
           isDragging && 'cursor-grabbing opacity-35 scale-[0.97]',
@@ -1518,10 +1592,13 @@ export function ChatItemRow({
           event.preventDefault();
           onContextMenu(event, 'chat', session.id, session.collectionId ?? null);
         }}
+        data-summary-session={session.id}
         data-session-id={session.id}
+        data-session-range-id={session.id}
         data-item-id={session.id}
         data-testid={`collection-chat-${session.id}`}
       >
+        <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
         <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
           {showProviderIcons ? (
             <ProviderLogoMark
@@ -1553,6 +1630,7 @@ export function ChatItemRow({
             sessionKind={liveSession?.kind ?? session.kind}
             placement="corner"
             surface="sidebar"
+            goal={goalIndicator}
           />
         </span>
 
@@ -1568,21 +1646,27 @@ export function ChatItemRow({
               className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
             />
           ) : (
-            <span
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span data-session-tab-current={tabState === 'current'}
               className={cn(
-                'block truncate text-[0.8125rem] font-medium leading-snug text-(--sidebar-text-active)',
-                isGeneratingTitle && 'title-generating'
+                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title'
               )}
               style={
                 isGeneratingTitle
-                  ? { ...titleFadeStyle, ...getTitleGeneratingStyle(session.id) }
-                  : titleFadeStyle
+                  ? getTitleGeneratingStyle(session.id)
+                  : undefined
               }
             >
               {session.title}
             </span>
+            <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />
+            <ItemProjectLabel label={projectLabel} testId={`collection-chat-project-${session.id}`} />
+            </span>
           )}
         </div>
+
+        {!isRenaming && <SessionTabLabel state={tabState} />}
 
         {/* Desktop retains the worktree diff. When a provider logo occupies the
             leading slot, keep chat identity on the trailing edge as well. */}
@@ -1615,7 +1699,7 @@ export function ChatItemRow({
 
         <div
           className={cn(
-            'absolute inset-y-0 right-0 flex items-start justify-end rounded-r-lg pr-1.5 pt-1.5 transition-opacity duration-150',
+            'absolute inset-y-0 right-0 flex items-center justify-end rounded-r-md pr-1.5 transition-opacity duration-150',
             runtimePresentation.canStop ? 'sm:w-28' : 'sm:w-24',
             'max-sm:w-10 max-sm:opacity-100 max-sm:pointer-events-auto',
             isHovered && !isRenaming
@@ -1625,7 +1709,7 @@ export function ChatItemRow({
         >
           <div
             aria-hidden
-            className="absolute inset-y-0 right-0 w-full rounded-r-lg max-sm:hidden"
+            className="absolute inset-y-0 right-0 w-full rounded-r-md max-sm:hidden"
             style={hoverActionFadeStyle}
           />
           <div className="relative flex pointer-events-auto items-center gap-0.5">

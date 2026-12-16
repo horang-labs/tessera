@@ -1,3 +1,4 @@
+import { PROGRESS_INSTRUCTIONS } from '@/lib/terminal/tessera-control-skill';
 /**
  * Codex CLI Adapter
  *
@@ -47,6 +48,7 @@ import {
 } from './transcript-decoder';
 import { fingerprintTranscriptFile } from '../claude-code/transcript-path';
 import { resolveCodexTranscriptPath } from './transcript-path';
+import { CODEX_GOAL_LINE_MARKERS, reduceCodexGoalTranscriptLine } from './goal-transcript';
 import type { ContentBlock } from '@/lib/ws/message-types';
 import type { AgentEnvironment } from '@/lib/settings/types';
 import type {
@@ -280,8 +282,10 @@ export class CodexAdapter implements CliProvider {
     return 'restart';
   }
 
-  getTerminalResizeScrollbackPolicy(): 'preserve-on-ed3' {
-    return 'preserve-on-ed3';
+  getTerminalResizeScrollbackPolicy(): 'native' {
+    // Codex replaces scrollback with history rewrapped for the new width.
+    // Swallowing its ED3 clear leaves stale narrow rows beside the redraw.
+    return 'native';
   }
 
   getTerminalInterruptInputPolicy(): 'single-escape' {
@@ -291,6 +295,23 @@ export class CodexAdapter implements CliProvider {
   createTerminalSessionObserver = createCodexTerminalSessionObserver;
 
   detectTerminalConversationReset = codexScreenShowsConversationReset;
+
+  terminalGoalLineMarkers = CODEX_GOAL_LINE_MARKERS;
+
+  reduceTerminalGoalTranscriptLine = reduceCodexGoalTranscriptLine;
+
+  /** The transcript file backing this PTY session (see CliProvider). */
+  async resolveTerminalTranscriptFile(options: {
+    providerSessionId: string;
+    transcriptPath?: string | null;
+    userId?: string;
+  }): Promise<string | null> {
+    return resolveCodexTranscriptPath({
+      providerSessionId: options.providerSessionId,
+      transcriptPath: options.transcriptPath ?? null,
+      environment: await getAgentEnvironment(options.userId),
+    });
+  }
 
   /** Identity of the rollout file backing this session (see CliProvider). */
   async readTerminalTranscriptFingerprint(options: {
@@ -1167,6 +1188,23 @@ export class CodexAdapter implements CliProvider {
       ? { threadId: options!.threadId }
       : {};
 
+    if (options?.managedLaunch?.sessionProgress) {
+      // thread/start and thread/resume replace the configured instructions.
+      // Preserve the existing layer, and leave it alone if it cannot be read.
+      const id = nextId++;
+      const request = { jsonrpc: '2.0', id, method: 'config/read', params: { cwd: runtimeConfig?.cwd } };
+      this._writeStdin(proc, 'handshake_progress_config', JSON.stringify(request) + '\n');
+      try {
+        const response = await this._awaitResponse(proc, id, request.method, Math.min(startupTimeoutMs, 3000));
+        const config = response.result?.config;
+        if (config) {
+          threadParams.developerInstructions = [config.developer_instructions, PROGRESS_INSTRUCTIONS]
+            .filter(Boolean).join('\n\n');
+        }
+      } catch {
+        logger.debug({ sessionId }, 'Codex progress guidance available through the skill catalog only');
+      }
+    }
     if (runtimeConfig?.model) {
       threadParams.model = runtimeConfig.model;
     }

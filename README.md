@@ -42,7 +42,7 @@ Tessera turns a pile of terminals into a visible workflow. Give each task its ow
 
 Invoke `/tessera-cli` inside a managed Claude Code, Codex, or OpenCode session. A lead agent can create isolated worktrees, launch parallel sessions, wait for results, inspect their output, and send follow-up prompts—while every worker stays visible in Tessera.
 
-Representative operations: `status` · `worktree create` · `session launch` · `session wait` / `session read` · `session prompt`
+Representative operations: `status` · `worktree create` · `session launch` · `session wait` / `session read` · `session prompt` · `session archive`
 
 ![A lead agent creating and coordinating parallel Tessera sessions](docs/assets/readme/tessera-cli-orchestration.gif)
 
@@ -101,7 +101,8 @@ Download from [GitHub Releases](https://github.com/horang-labs/tessera/releases)
 |----------|-------|
 | Windows, including WSL | Portable `.exe` |
 | macOS | `.dmg` for Apple Silicon or Intel |
-| Linux beta | `.deb` |
+| Debian / Ubuntu beta | `.deb` |
+| Arch Linux beta (CachyOS, EndeavourOS, …) | `.pkg.tar.zst` — install with `sudo pacman -U` |
 
 Windows builds are not code-signed yet, so SmartScreen may show an unknown-publisher warning. macOS builds are signed and notarized with Apple Developer ID.
 
