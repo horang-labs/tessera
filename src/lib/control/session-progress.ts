@@ -1,6 +1,6 @@
 import { getDb } from '../db/database';
 import { getSession, updateSession } from '../db/sessions';
-import { readSessionCard, type SessionSummary } from '../session/session-summary';
+import { readSessionCard, summaryRow, type SessionSummary } from '../session/session-summary';
 import { syncSingleSessionTaskTitleFromSession } from '../task-title-sync';
 import { broadcastSessionMutation } from '../ws/mutation-broadcast';
 import { ControlOperationError, type SessionProgressPatch } from './service';
