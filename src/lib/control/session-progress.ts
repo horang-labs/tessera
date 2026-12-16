@@ -1,6 +1,6 @@
 import { getDb } from '../db/database';
 import { getSession, updateSession } from '../db/sessions';
-import { summaryRow, type SessionSummary } from '../session/session-summary';
+import { readSessionCard, type SessionSummary } from '../session/session-summary';
 import { syncSingleSessionTaskTitleFromSession } from '../task-title-sync';
 import { broadcastSessionMutation } from '../ws/mutation-broadcast';
 import { ControlOperationError, type SessionProgressPatch } from './service';
@@ -10,9 +10,7 @@ export function accessSessionProgress(sessionId: string, userId: string, patch?:
   function load() {
     const row = getSession(sessionId);
     if (!row || row.deleted) throw new ControlOperationError('SESSION_NOT_FOUND', 'Session not found.', 404);
-    const saved = summaryRow(sessionId)?.card;
-    const card: SessionSummary | null = saved ? JSON.parse(saved) : null;
-    return { row, card };
+    return { row, card: readSessionCard(row) };
   }
 
   if (!patch) {

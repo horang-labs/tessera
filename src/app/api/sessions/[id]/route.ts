@@ -10,7 +10,7 @@ import { toLinkedWorktreeSession } from '@/lib/worktrees/linked-worktree-present
 import type { UnifiedSession } from '@/types/chat';
 import { readSummaryExcerpt } from '@/lib/session/summary-excerpt';
 import { sessionHistory } from '@/lib/session-history';
-import { historyEnd, summaryRow } from '@/lib/session/session-summary';
+import { historyEnd, readSessionCard } from '@/lib/session/session-summary';
 import logger from '@/lib/logger';
 import {
   isSessionOperationConflictError,
@@ -47,16 +47,16 @@ export async function GET(
   }
 
   if (request.nextUrl.searchParams.get('view') === 'summary') {
-    const saved = summaryRow(sessionId);
+    const card = readSessionCard(row);
     let excerpts: string[] | undefined;
-    if (!saved?.card) {
+    if (!card) {
       const end = historyEnd(sessionId, false);
       if (end) {
         const { messages } = await readSummaryExcerpt(sessionHistory.getHistoryPath(sessionId), 0, end);
         excerpts = messages.slice(-2).map(text => text.slice(text.indexOf(': ') + 2));
       }
     }
-    return NextResponse.json({ excerpts, card: saved?.card ? JSON.parse(saved.card) : null });
+    return NextResponse.json({ excerpts, card });
   }
 
   const activeSessionIds = getActiveSessionIds(auth.userId);
