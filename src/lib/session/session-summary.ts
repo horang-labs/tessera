@@ -25,6 +25,12 @@ export function summaryRow(id: string) {
   return getDb().prepare('SELECT * FROM session_summaries WHERE session_id = ?').get(id) as SummaryRow | undefined;
 }
 
+// A user can rename the session without regenerating its progress snapshot.
+export function readSessionCard(session: { id: string; title: string }): SessionSummary | null {
+  const saved = summaryRow(session.id)?.card;
+  return saved ? { ...JSON.parse(saved), title: session.title } : null;
+}
+
 export function historyEnd(id: string, flush = true) {
   if (flush) sessionHistory.flushSession(id);
   try {

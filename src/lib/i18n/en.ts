@@ -819,6 +819,7 @@ export const en: I18nMessages = {
     sessionClosed: 'Session closed',
     sessionDeleted: 'Session deleted',
     sessionRenamed: 'Session renamed',
+    sessionTitleChanged: 'Title changed',
     titleGenerated: 'Title generated',
     noConversationYet: 'Start a conversation first',
     projectRemoved: 'Project removed from sidebar',
