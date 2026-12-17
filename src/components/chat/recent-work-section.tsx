@@ -62,6 +62,10 @@ export const RecentWorkSection = memo(function RecentWorkSection({
     () => items.flatMap((item) => (item.type === 'task' ? [item.task] : [])),
     [items],
   );
+  const taskSessionsOverride = useMemo(
+    () => new Map(items.flatMap((item) => (item.type === 'task' ? [[item.task.id, item.recentSessions] as const] : []))),
+    [items],
+  );
   const chats = useMemo(
     () => items.flatMap((item) => (item.type === 'chat' ? [item.session] : [])),
     [items],
@@ -110,6 +114,7 @@ export const RecentWorkSection = memo(function RecentWorkSection({
         headerLabel={t('sidebar.recentWork')}
         hideHeaderActions
         disableAutoExpand
+        taskSessionsOverride={taskSessionsOverride}
         itemProjectLabels={itemProjectLabels}
       />
     </div>

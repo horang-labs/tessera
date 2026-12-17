@@ -833,6 +833,7 @@ function ItemProjectLabel({ label, testId }: { label?: string; testId: string })
 
 export function TaskItemRow({
   task,
+  displaySessions,
   activeSessionId,
   onSessionClick,
   onSessionDoubleClick,
@@ -879,6 +880,8 @@ export function TaskItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Sessions to list under the Worktree; defaults to all of `task.sessions`. */
+  displaySessions?: TaskSession[];
   /** Owning Project name, shown under the title where rows from several Projects mix. */
   projectLabel?: string;
 }) {
@@ -893,7 +896,7 @@ export function TaskItemRow({
   const toggleTaskCollapse = useBoardStore((state) => state.toggleTaskCollapse);
   const isExpandable = density === 'expanded';
   const isExpanded = isExpandable && !isCollapsed;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, displaySessions ?? task.sessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const activePanelSessionId = usePanelStore((state) => {
