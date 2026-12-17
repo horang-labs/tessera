@@ -330,6 +330,8 @@ jobs:
         if: ${{ inputs.artifact_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
+          # Only desktop builds; codex-compat evidence must not reach the Release.
+          pattern: tessera-*
           path: ${{ runner.temp }}/release-artifacts
           merge-multiple: true
 
@@ -339,10 +341,16 @@ jobs:
         with:
           run-id: ${{ inputs.artifact_run_id }}
           github-token: ${{ github.token }}
+          pattern: tessera-*
           path: ${{ runner.temp }}/release-artifacts
           merge-multiple: true
 
       - name: Upload and publish GitHub Release
+        env:
+          BUILD_WINDOWS: ${{ inputs.build_windows }}
+          BUILD_MACOS: ${{ inputs.build_macos }}
+          BUILD_LINUX: ${{ inputs.build_linux }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -351,6 +359,27 @@ jobs:
           if [[ ${#assets[@]} -eq 0 ]]; then
             echo "No desktop assets found."
             exit 1
+          fi
+
+          # A matrix leg that never got a runner can leave the job result
+          # looking successful, so check every requested file is really here
+          # before anything is published.
+          if [[ -z "$ARTIFACT_RUN_ID" ]]; then
+            version="$(node -p "require('./package.json').version")"
+            required=()
+            [[ "$BUILD_WINDOWS" == "true" ]] && required+=("Tessera-${version}-windows-x64.exe")
+            [[ "$BUILD_MACOS" == "true" ]] && required+=("Tessera-${version}-macos-arm64.dmg" "Tessera-${version}-macos-x64.dmg")
+            [[ "$BUILD_LINUX" == "true" ]] && required+=("Tessera-${version}-linux-amd64.deb" "Tessera-${version}-linux-x86_64.pkg.tar.zst")
+            missing=0
+            for name in "${required[@]}"; do
+              if [[ ! -s "$RUNNER_TEMP/release-artifacts/$name" ]]; then
+                echo "::error::Missing desktop asset $name"
+                missing=1
+              fi
+            done
+            if [[ $missing -ne 0 ]]; then
+              exit 1
+            fi
           fi
 
           release_notes="docs/releases/${RELEASE_TAG}.md"
