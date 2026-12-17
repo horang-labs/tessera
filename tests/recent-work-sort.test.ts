@@ -268,3 +268,30 @@ test('global Recent Work uses retained canonical activity and runtime over a sta
   assert.equal(items[0]?.lastActivityAt, retained.lastModified);
   assert.equal(items[0]?.isRunning, true);
 });
+
+test('a Worktree in Recent Work lists only the Sessions worked in recently, most recent first', () => {
+  const sessions = [
+    makeSession({ id: 'old-1', taskId: 'wt', sortOrder: 0, lastModified: '2026-06-01T10:00:00.000Z' }),
+    makeSession({ id: 'worked', taskId: 'wt', sortOrder: 1, lastModified: '2026-06-13T12:00:00.000Z' }),
+    makeSession({ id: 'old-2', taskId: 'wt', sortOrder: 2, lastModified: '2026-06-02T10:00:00.000Z' }),
+    makeSession({ id: 'also-recent', taskId: 'wt', sortOrder: 3, lastModified: '2026-06-13T11:00:00.000Z' }),
+    makeSession({ id: 'chat', lastModified: '2026-06-10T10:00:00.000Z' }),
+  ];
+  const items = build(sessions);
+  const worktree = items.find((item) => item.id === 'wt');
+  assert.ok(worktree && worktree.type === 'task');
+  // Older than the oldest listed item (the chat), so not something the user just worked in.
+  assert.deepEqual(worktree.recentSessions.map((session) => session.id), ['worked', 'also-recent']);
+  // Worktree-level actions still see every Session.
+  assert.equal(worktree.task.sessions.length, 4);
+});
+
+test('a Worktree always lists its most recent Session even when older than the cutoff', () => {
+  const items = build([
+    makeSession({ id: 'a', taskId: 'wt', lastModified: '2026-06-01T10:00:00.000Z' }),
+    makeSession({ id: 'b', taskId: 'wt', lastModified: '2026-06-02T10:00:00.000Z' }),
+  ]);
+  const worktree = items[0];
+  assert.ok(worktree.type === 'task');
+  assert.deepEqual(worktree.recentSessions.map((session) => session.id), ['b']);
+});

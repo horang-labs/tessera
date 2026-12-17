@@ -27,7 +27,7 @@ import { useTabStore } from '@/stores/tab-store';
 import { useTaskStore } from '@/stores/task-store';
 import type { UnifiedSession } from '@/types/chat';
 import type { Collection } from '@/types/collection';
-import type { TaskEntity } from '@/types/task-entity';
+import type { TaskEntity, TaskSession } from '@/types/task-entity';
 import { useI18n } from '@/lib/i18n';
 import { CollectionQuickCreateSheet } from './collection-quick-create-sheet';
 import {
@@ -193,6 +193,8 @@ export interface CollectionGroupProps {
   headerLabel?: string;
   hideHeaderActions?: boolean;
   disableAutoExpand?: boolean;
+  /** Per-Worktree Sessions to list under the Worktree instead of all of them (Recent Work). */
+  taskSessionsOverride?: ReadonlyMap<string, TaskSession[]>;
 }
 
 export const CollectionGroup = memo(function CollectionGroup({
@@ -242,6 +244,7 @@ export const CollectionGroup = memo(function CollectionGroup({
   headerLabel,
   hideHeaderActions = false,
   disableAutoExpand = false,
+  taskSessionsOverride,
 }: CollectionGroupProps) {
   const { t } = useI18n();
   const isUncategorized = collection === null && !groupIdOverride;
@@ -476,6 +479,7 @@ export const CollectionGroup = memo(function CollectionGroup({
     <TaskItemRow
       key={`task:${task.id}`}
       task={task}
+      displaySessions={taskSessionsOverride?.get(task.id)}
       activeSessionId={activeSessionId}
       onSessionClick={onSessionClick}
       onSessionDoubleClick={onSessionDoubleClick}

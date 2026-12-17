@@ -155,8 +155,8 @@ test('Running filter excludes stopped task sessions from Shift ranges', () => {
 
 test('Recent Work Shift range selection follows the rendered recent-item order', () => {
   const recentItems = [
-    { type: 'task', task: { sessions: [{ id: 'session-a' }] } },
-    { type: 'task', task: { sessions: [{ id: 'session-b' }] } },
+    { type: 'task', task: { sessions: [{ id: 'session-a' }, { id: 'session-a-old' }] }, recentSessions: [{ id: 'session-a' }] },
+    { type: 'task', task: { sessions: [{ id: 'session-b' }] }, recentSessions: [{ id: 'session-b' }] },
     { type: 'chat', session: { id: 'session-c' } },
   ] as RecentWorkItem[];
 

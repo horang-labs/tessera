@@ -820,6 +820,7 @@ function SubSessionRow({
 
 export function TaskItemRow({
   task,
+  displaySessions,
   activeSessionId,
   onSessionClick,
   onSessionDoubleClick,
@@ -865,6 +866,8 @@ export function TaskItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Sessions to list under the Worktree; defaults to all of `task.sessions`. */
+  displaySessions?: TaskSession[];
 }) {
   const { t } = useI18n();
   const [isHovered, setIsHovered] = useState(false);
@@ -877,7 +880,7 @@ export function TaskItemRow({
   const toggleTaskCollapse = useBoardStore((state) => state.toggleTaskCollapse);
   const isExpandable = density === 'expanded';
   const isExpanded = isExpandable && !isCollapsed;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, displaySessions ?? task.sessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const activePanelSessionId = usePanelStore((state) => {
