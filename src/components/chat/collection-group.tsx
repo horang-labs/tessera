@@ -195,6 +195,8 @@ export interface CollectionGroupProps {
   disableAutoExpand?: boolean;
   /** Per-Worktree Sessions to list under the Worktree instead of all of them (Recent Work). */
   taskSessionsOverride?: ReadonlyMap<string, TaskSession[]>;
+  /** Project name per row, keyed `task:<id>` / `chat:<id>`, for groups that mix Projects. */
+  itemProjectLabels?: ReadonlyMap<string, string>;
 }
 
 export const CollectionGroup = memo(function CollectionGroup({
@@ -245,6 +247,7 @@ export const CollectionGroup = memo(function CollectionGroup({
   hideHeaderActions = false,
   disableAutoExpand = false,
   taskSessionsOverride,
+  itemProjectLabels,
 }: CollectionGroupProps) {
   const { t } = useI18n();
   const isUncategorized = collection === null && !groupIdOverride;
@@ -501,6 +504,7 @@ export const CollectionGroup = memo(function CollectionGroup({
       onStopProcess={onSessionStopProcess}
       disableDnd={disableDnd}
       allowPanelSessionDnd={allowPanelSessionDnd}
+      projectLabel={itemProjectLabels?.get(`task:${task.id}`)}
     />
   );
 
@@ -526,6 +530,7 @@ export const CollectionGroup = memo(function CollectionGroup({
       onStopProcess={onSessionStopProcess}
       disableDnd={disableDnd}
       allowPanelSessionDnd={allowPanelSessionDnd}
+      projectLabel={itemProjectLabels?.get(`chat:${session.id}`)}
     />
   );
 

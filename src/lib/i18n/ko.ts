@@ -821,6 +821,7 @@ export const ko: I18nMessages = {
     sessionClosed: '세션이 닫혔습니다',
     sessionDeleted: '세션이 삭제되었습니다',
     sessionRenamed: '세션 이름이 변경되었습니다',
+    sessionTitleChanged: '제목 변경',
     titleGenerated: '제목이 생성되었습니다',
     noConversationYet: '대화를 먼저 시작해주세요',
     projectRemoved: '프로젝트가 사이드바에서 제거되었습니다',

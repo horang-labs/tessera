@@ -1,6 +1,7 @@
 import { wsServer } from './server';
 import type { PreparationStatus } from '@/lib/projects/preparation-status-policy';
 import type { WorkflowStatus } from '@/types/task-entity';
+import type { SessionTitleChange } from './message-types';
 
 export function getOriginClientIdFromRequest(req: Request | { headers: Headers }): string | undefined {
   const value = req.headers.get('x-tessera-client-id');
@@ -15,6 +16,7 @@ export function broadcastSessionMutation(userId: string, params: {
   taskId?: string;
   archived?: boolean;
   affectedProjectIds?: string[];
+  titleChange?: SessionTitleChange;
 }): void {
   wsServer.sendToUser(userId, { type: 'session_mutated', ...params });
 }

@@ -788,6 +788,7 @@ export function Sidebar() {
               {!isRunningFilterActive && showRecentWork && (
                 <RecentWorkSection
                   items={recentWorkItems}
+                  showProjectNames
                   contextMenuCollections={EMPTY_COLLECTIONS}
                   projectId={ALL_PROJECTS_SENTINEL}
                   projectDir=""
