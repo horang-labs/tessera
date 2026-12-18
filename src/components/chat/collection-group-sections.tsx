@@ -82,10 +82,13 @@ import { resolveSessionRuntimePresentation } from '@/lib/session/session-runtime
 import {
   SIDEBAR_TREE_CHEVRON,
   SIDEBAR_TREE_CHILD_INDENT,
+  SIDEBAR_TREE_FIRST_LINE_BOX,
+  SIDEBAR_TREE_FIRST_LINE_SLOT,
   SIDEBAR_TREE_INDENT_GUIDE,
   SIDEBAR_TREE_LEADING_SLOT,
   SIDEBAR_TREE_ROW_GUTTER,
   SIDEBAR_TREE_ROW_SPACING,
+  SIDEBAR_TREE_TITLE_CLAMP,
   SIDEBAR_TREE_TWISTIE_SLOT,
 } from './sidebar-tree-layout';
 import type { AgentExecutionMode } from '@/lib/session/agent-execution-mode';
@@ -689,9 +692,9 @@ function SubSessionRow({
           )}
         />
       )}
-      <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
+      <span aria-hidden className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)} />
       {showProviderIcons ? (
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           <ProviderLogoMark
             providerId={sess.provider}
             className={COLLECTION_PROVIDER_MARK_CLASS}
@@ -710,7 +713,7 @@ function SubSessionRow({
           />
         </span>
       ) : (
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           <ItemStatusIndicator
             isProcessing={isProcessing}
             isAwaitingUser={isAwaitingUser}
@@ -739,11 +742,11 @@ function SubSessionRow({
           // The title keeps its own width; the goal text takes the room left,
           // or its own line under the title when that room is too narrow.
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'} className="session-tab-title goal-title min-w-0 flex-initial truncate">{sess.title}</span>
+            <span data-session-tab-current={tabState === 'current'} className={cn('session-tab-title goal-title min-w-0 flex-initial', SIDEBAR_TREE_TITLE_CLAMP)}>{sess.title}</span>
             <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />
           </span>
         ) : (
-          <span data-session-tab-current={tabState === 'current'} className="session-tab-title min-w-0 flex-1 truncate">{sess.title}</span>
+          <span data-session-tab-current={tabState === 'current'} className={cn('session-tab-title min-w-0 flex-1', SIDEBAR_TREE_TITLE_CLAMP)}>{sess.title}</span>
         )
       )}
 
@@ -1170,7 +1173,7 @@ export function TaskItemRow({
         aria-current={isTaskActive || tabState === 'current' ? 'true' : undefined}
         data-testid={`collection-task-${task.id}`}
       >
-        <span className={SIDEBAR_TREE_TWISTIE_SLOT}>
+        <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {isExpandable && (
             <button
               {...telemetryClickAttributes('collection.task.toggle_collapse', 'workspace_list')}
@@ -1190,7 +1193,7 @@ export function TaskItemRow({
           )}
         </span>
         {/* Pending, preparation, and ready states share one slot so the title stays put. */}
-        <span className={SIDEBAR_TREE_LEADING_SLOT}>
+        <span className={cn(SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {hasPreparationBadge ? (
             <TaskPreparationBadge
               sessionId={density === 'composite' ? primarySessionId ?? null : null}
@@ -1249,7 +1252,8 @@ export function TaskItemRow({
             <span className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span data-session-tab-current={tabState === 'current'}
               className={cn(
-                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                'session-tab-title min-w-0 flex-initial text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                SIDEBAR_TREE_TITLE_CLAMP,
                 isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title'
               )}
               style={
@@ -1276,6 +1280,7 @@ export function TaskItemRow({
           <span
             className={cn(
               'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
+              SIDEBAR_TREE_FIRST_LINE_BOX,
               isHovered ? 'opacity-0' : 'opacity-100',
             )}
           >
@@ -1601,8 +1606,8 @@ export function ChatItemRow({
         data-item-id={session.id}
         data-testid={`collection-chat-${session.id}`}
       >
-        <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span aria-hidden className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)} />
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {showProviderIcons ? (
             <ProviderLogoMark
               providerId={session.provider}
@@ -1652,7 +1657,8 @@ export function ChatItemRow({
             <span className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span data-session-tab-current={tabState === 'current'}
               className={cn(
-                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                'session-tab-title min-w-0 flex-initial text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
+                SIDEBAR_TREE_TITLE_CLAMP,
                 isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title'
               )}
               style={
@@ -1677,6 +1683,7 @@ export function ChatItemRow({
           <span
             className={cn(
               'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
+              SIDEBAR_TREE_FIRST_LINE_BOX,
               'max-sm:opacity-100',
               isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
             )}
