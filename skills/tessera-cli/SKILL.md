@@ -129,7 +129,7 @@ This behaves like the user selecting the Session in the sidebar: it switches to 
 
 ## Rename a Session
 
-When the user asks to rename a Session, pass its exact ID and the new title as one quoted argument:
+For an explicit rename request, use `session rename` even when `session progress get` reports `titlePinned: true`. For the current Session, get its ID from `data.sessionId` and verify the new `data.title` with `session progress get --json` afterward. Progress updates can succeed while preserving a pinned title. Pass the exact ID and the new title as one quoted argument:
 
 ```sh
 "$TESSERA_CLI_COMMAND" session rename "$session_id" "ConPTY renderer root cause" --json

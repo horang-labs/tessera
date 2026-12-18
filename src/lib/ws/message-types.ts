@@ -149,6 +149,15 @@ export type ClientMessage =
   /** A UI connection's answer to `session_open_request`. */
   | { type: 'session_open_result'; requestId: string; openId: string; opened: boolean };
 
+/** A session title changed by an agent through the Tessera CLI (progress update or rename). */
+export type SessionTitleChange = {
+  previousTitle: string;
+  /** Whether the title was pinned (user-set) before the change; undo restores exactly this. */
+  previousPinned: boolean;
+  title: string;
+  source: 'agent';
+};
+
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'dontAsk' | 'bypassPermissions';
 
 export type ReplaySourceServerMessage =
@@ -675,6 +684,8 @@ export type AppServerMessage =
       taskId?: string;
       archived?: boolean;
       affectedProjectIds?: string[];
+      /** Set only when an agent/CLI actually changed the title (never for UI renames). */
+      titleChange?: SessionTitleChange;
     }
   | {
       type: 'task_mutated';

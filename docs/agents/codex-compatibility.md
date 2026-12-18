@@ -48,7 +48,7 @@ test real authentication.
 
 ## Automation
 
-`codex-compat.yml` tests the known baseline (0.162.1) and npm `latest` on Linux and
+`codex-compat.yml` tests npm `latest` on Linux and
 native Windows. It runs on relevant pull requests, manual dispatch, and daily on the
 default branch so upstream changes can be detected without a Tessera source change.
 Failures retain evidence in Actions artifacts. This workflow must be merged to the

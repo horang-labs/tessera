@@ -818,8 +818,22 @@ function SubSessionRow({
   );
 }
 
+function ItemProjectLabel({ label, testId }: { label?: string; testId: string }) {
+  if (!label) return null;
+  return (
+    <span
+      className="block min-w-0 basis-full truncate text-[0.6875rem] leading-snug text-(--text-secondary)"
+      title={label}
+      data-testid={testId}
+    >
+      {label}
+    </span>
+  );
+}
+
 export function TaskItemRow({
   task,
+  displaySessions,
   activeSessionId,
   onSessionClick,
   onSessionDoubleClick,
@@ -841,6 +855,7 @@ export function TaskItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   task: TaskEntity;
   activeSessionId: string | null;
@@ -865,6 +880,10 @@ export function TaskItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Sessions to list under the Worktree; defaults to all of `task.sessions`. */
+  displaySessions?: TaskSession[];
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const { t } = useI18n();
   const [isHovered, setIsHovered] = useState(false);
@@ -877,7 +896,7 @@ export function TaskItemRow({
   const toggleTaskCollapse = useBoardStore((state) => state.toggleTaskCollapse);
   const isExpandable = density === 'expanded';
   const isExpanded = isExpandable && !isCollapsed;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, displaySessions ?? task.sessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const activePanelSessionId = usePanelStore((state) => {
@@ -1242,6 +1261,7 @@ export function TaskItemRow({
               {task.title}
             </span>
             <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />
+            <ItemProjectLabel label={projectLabel} testId={`collection-task-project-${task.id}`} />
             </span>
           )}
         </div>
@@ -1436,6 +1456,7 @@ export function ChatItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   session: UnifiedSession;
   activeSessionId: string | null;
@@ -1456,6 +1477,8 @@ export function ChatItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const isActive = session.id === activeSessionId;
   const tabState = useSessionTabState(session.id);
@@ -1641,6 +1664,7 @@ export function ChatItemRow({
               {session.title}
             </span>
             <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />
+            <ItemProjectLabel label={projectLabel} testId={`collection-chat-project-${session.id}`} />
             </span>
           )}
         </div>

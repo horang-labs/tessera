@@ -1,6 +1,6 @@
 import { getDb } from '../db/database';
 import { getSession, updateSession } from '../db/sessions';
-import { summaryRow, type SessionSummary } from '../session/session-summary';
+import { readSessionCard, summaryRow, type SessionSummary } from '../session/session-summary';
 import { syncSingleSessionTaskTitleFromSession } from '../task-title-sync';
 import { broadcastSessionMutation } from '../ws/mutation-broadcast';
 import { ControlOperationError, type SessionProgressPatch } from './service';
@@ -10,9 +10,7 @@ export function accessSessionProgress(sessionId: string, userId: string, patch?:
   function load() {
     const row = getSession(sessionId);
     if (!row || row.deleted) throw new ControlOperationError('SESSION_NOT_FOUND', 'Session not found.', 404);
-    const saved = summaryRow(sessionId)?.card;
-    const card: SessionSummary | null = saved ? JSON.parse(saved) : null;
-    return { row, card };
+    return { row, card: readSessionCard(row) };
   }
 
   if (!patch) {
@@ -37,7 +35,26 @@ export function accessSessionProgress(sessionId: string, userId: string, patch?:
   });
   const { row, ...data } = result;
   if (data.title !== row.title) {
-    broadcastSessionMutation(userId, { kind: 'updated', sessionId, projectId: row.project_id, taskId: row.task_id ?? undefined });
+    broadcastSessionMutation(userId, {
+      kind: 'updated',
+      sessionId,
+      projectId: row.project_id,
+      taskId: row.task_id ?? undefined,
+      titleChange: {
+        previousTitle: row.title,
+        previousPinned: !!row.has_custom_title,
+        title: data.title,
+        source: 'agent',
+      },
+    });
   }
   return data;
+}
+
+/** Keep the saved hover card's title equal to the Session title after the title is restored. */
+export function syncSessionCardTitle(sessionId: string, title: string): void {
+  const saved = summaryRow(sessionId)?.card;
+  if (!saved) return;
+  const card: SessionSummary = { ...JSON.parse(saved), title };
+  getDb().prepare('UPDATE session_summaries SET card=? WHERE session_id=?').run(JSON.stringify(card), sessionId);
 }

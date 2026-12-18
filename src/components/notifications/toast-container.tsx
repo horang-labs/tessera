@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { CheckCircle, XCircle, AlertTriangle, Info, Pencil, X } from 'lucide-react';
 import { useNotificationStore, type ActionToast } from '@/stores/notification-store';
 import { toast } from '@/stores/notification-store';
 import { useI18n } from '@/lib/i18n';
@@ -13,9 +13,11 @@ import { cn } from '@/lib/utils';
 import { openSessionSurface } from '@/lib/session/open-session-surface';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
 import { ANCHORED_VIEWPORT_MARGIN } from '@/lib/ui/anchored-viewport';
+import { revertSessionTitleChange } from '@/lib/session/rename-session-request';
 
 const MAX_VISIBLE_TOASTS = 5;
 const ACTION_TOAST_DURATION = 3000;
+const SESSION_TITLE_TOAST_DURATION = 4000;
 
 // Simple action toast (success/error/warning/info)
 function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismiss: () => void }) {
@@ -26,13 +28,30 @@ function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismis
     onDismissRef.current = onDismiss;
   }, [onDismiss]);
 
+  const titleChange = toastItem.sessionTitleChange;
+  const [hovered, setHovered] = useState(false);
+
   useEffect(() => {
-    const duration = toastItem.action ? 5000 : ACTION_TOAST_DURATION;
+    // A title-change toast waits while the pointer is over it; a merged update restarts the timer.
+    if (titleChange && hovered) return;
+    const duration = titleChange
+      ? SESSION_TITLE_TOAST_DURATION
+      : toastItem.action ? 5000 : ACTION_TOAST_DURATION;
     const timer = window.setTimeout(() => onDismissRef.current(), duration);
     return () => window.clearTimeout(timer);
-  }, [toastItem.action]);
+  }, [toastItem.action, toastItem.timestamp, titleChange, hovered]);
 
-  const Icon = toastItem.type === 'success'
+  const message = titleChange
+    ? `${titleChange.label ? `[${titleChange.label}] ` : ''}${t('notifications.sessionTitleChanged')} \u00B7 ${titleChange.previousTitle} \u2192 ${titleChange.title}`
+    : toastItem.message;
+  const action = titleChange
+    ? {
+        label: t('common.undo'),
+        onClick: () => { void revertSessionTitleChange(titleChange, t); },
+      }
+    : toastItem.action;
+
+  const Icon = titleChange ? Pencil : toastItem.type === 'success'
     ? CheckCircle
     : toastItem.type === 'error'
       ? XCircle
@@ -60,18 +79,33 @@ function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismis
       )}
       style={{ boxShadow: 'var(--toast-shadow)' }}
       role="status"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       <div className="w-4 h-4 rounded bg-(--toast-icon-bg) border border-(--toast-icon-border) flex items-center justify-center shrink-0">
         <Icon className="w-2.5 h-2.5" style={{ color }} />
       </div>
-      <span className="text-[0.6875rem] font-medium text-(--text-primary) flex-1 min-w-0 truncate">{toastItem.message}</span>
-      {toastItem.action && (
+      {titleChange ? (
+        <div title={message} className="flex-1 min-w-0 text-[0.6875rem] font-medium text-(--text-primary)">
+          <div className="truncate">
+            {titleChange.label ? `[${titleChange.label}] ` : ''}{t('notifications.sessionTitleChanged')}
+          </div>
+          <div className="flex min-w-0 items-baseline gap-1 text-(--text-secondary)">
+            <span className="truncate min-w-0 shrink">{titleChange.previousTitle}</span>
+            <span className="shrink-0">{'\u2192'}</span>
+            <span className="truncate min-w-0 shrink-[2] text-(--text-primary)">{titleChange.title}</span>
+          </div>
+        </div>
+      ) : (
+        <span className="text-[0.6875rem] font-medium text-(--text-primary) flex-1 min-w-0 truncate">{message}</span>
+      )}
+      {action && (
         <button
           {...telemetryClickAttributes('notifications.toast.action', 'notifications')}
-          onClick={(e) => { e.stopPropagation(); toastItem.action!.onClick(); onDismissRef.current(); }}
+          onClick={(e) => { e.stopPropagation(); action.onClick(); onDismissRef.current(); }}
           className="shrink-0 text-[0.625rem] font-medium text-(--accent) hover:underline"
         >
-          {toastItem.action.label}
+          {action.label}
         </button>
       )}
       <button

@@ -50,7 +50,7 @@ export function shouldShowAllProjectLoading({
 export function buildRecentWorkOrderedSessionIds(items: RecentWorkItem[]): string[] {
   return items.flatMap((item) =>
     item.type === 'task'
-      ? item.task.sessions.map((session) => session.id)
+      ? item.recentSessions.map((session) => session.id)
       : [item.session.id],
   );
 }

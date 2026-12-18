@@ -28,6 +28,12 @@ export type RecentWorkItem =
       isRunning: boolean;
       provider?: string;
       task: TaskEntity;
+      /**
+       * The Worktree's Sessions the user actually worked in recently, most recent first.
+       * Recent Work lists only these under the Worktree; `task.sessions` stays whole so
+       * Worktree-level actions (stop, archive, delete) still cover every Session.
+       */
+      recentSessions: TaskSession[];
       workflowStatus?: TaskEntity['workflowStatus'];
       worktreeBranch?: string;
       diffStats?: TaskEntity['diffStats'] | UnifiedSession['diffStats'];
@@ -111,6 +117,7 @@ function taskToRecentItem(project: ProjectGroup, task: TaskEntity): RecentWorkIt
     isRunning: task.sessions.some((item) => item.isRunning),
     provider: recentSession.provider,
     task,
+    recentSessions: [recentSession],
     workflowStatus: task.workflowStatus,
     worktreeBranch: task.worktreeBranch,
     diffStats: task.diffStats ?? liveSession?.diffStats,
@@ -180,6 +187,7 @@ function fallbackTaskItemsFromSessions(
       isRunning: sessions.some((session) => session.isRunning),
       provider: recentSession.provider,
       task,
+      recentSessions: [taskSessions[0]],
       workflowStatus: recentSession.workflowStatus,
       worktreeBranch: recentSession.worktreeBranch,
       diffStats: recentSession.diffStats,
@@ -242,7 +250,7 @@ export function buildRecentWorkItems({
     }
   }
 
-  return items
+  const visibleItems = items
     .sort((left, right) => {
       // 1) 실행 중 항목을 위로 (사용자가 주시하는 라이브 작업).
       const runDiff = (right.isRunning ? 1 : 0) - (left.isRunning ? 1 : 0);
@@ -265,6 +273,30 @@ export function buildRecentWorkItems({
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     })
     .slice(0, limit);
+
+  return withRecentTaskSessions(visibleItems);
+}
+
+/**
+ * A Worktree enters Recent Work because one of its Sessions was active, but showing every
+ * Session under it hides which one that was. Keep a Session under its Worktree only when it
+ * is at least as recent as the oldest item the list shows — the same bar a standalone chat
+ * has to clear — and always keep the Worktree's most recent Session.
+ */
+function withRecentTaskSessions(items: RecentWorkItem[]): RecentWorkItem[] {
+  if (items.length === 0) return items;
+  const cutoff = Math.min(...items.map((item) => timeValue(item.lastActivityAt)));
+
+  return items.map((item) => {
+    if (item.type !== 'task') return item;
+    const [mostRecent, ...rest] = sortSessionsByLastActivity(item.task.sessions);
+    if (!mostRecent) return item;
+    const recentSessions = [
+      mostRecent,
+      ...rest.filter((session) => timeValue(session.lastModified) >= cutoff),
+    ];
+    return { ...item, recentSessions };
+  });
 }
 
 /** Build one selected Project's Recent Work from its resolved workspace representation. */
