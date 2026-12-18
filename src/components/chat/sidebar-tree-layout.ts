@@ -12,6 +12,16 @@ export const SIDEBAR_TREE_ROW_SPACING = 'gap-1.5 py-1';
 export const SIDEBAR_TREE_CHILD_INDENT = 'ml-3';
 export const SIDEBAR_TREE_TWISTIE_SLOT = 'flex h-3.5 w-3.5 shrink-0 items-center justify-center';
 export const SIDEBAR_TREE_LEADING_SLOT = 'flex h-3.5 w-3.5 shrink-0 items-center justify-center';
+/**
+ * Row titles wrap to at most two lines (as Kanban cards do). Everything beside
+ * the title pins to its first line, so one-line rows render exactly as before
+ * and two-line rows keep their icons and badges at the top. The first line is
+ * 0.8125rem × leading-snug (1.375) = 1.1171875rem tall; a 14px (0.875rem) slot
+ * sits centered in it with a (1.1171875 - 0.875) / 2 rem top margin.
+ */
+export const SIDEBAR_TREE_TITLE_CLAMP = 'line-clamp-2 break-keep [overflow-wrap:anywhere]';
+export const SIDEBAR_TREE_FIRST_LINE_SLOT = 'self-start mt-[0.12109375rem]';
+export const SIDEBAR_TREE_FIRST_LINE_BOX = 'self-start h-[1.1171875rem]';
 export const SIDEBAR_TREE_INDENT_GUIDE =
   'pointer-events-none absolute inset-y-0 left-[3px] w-px bg-(--divider)';
 export const SIDEBAR_TREE_CHEVRON =
