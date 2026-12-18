@@ -26,6 +26,7 @@ export function isControlInvocation(argv) {
   const args = withoutDescriptorSelector(argv);
   return args[0] === 'status'
     || args[0] === 'project'
+    || args[0] === 'collection'
     || args[0] === 'worktree'
     || args[0] === 'session';
 }
@@ -147,7 +148,10 @@ export function controlUsage() {
   tessera project show <project-id> [--json]
   tessera worktree list (--current | --project <project-id>) [--json]
   tessera worktree show <worktree-id> [--json]
-  tessera worktree create (--current | --project <project-id>) [--mode <branch-off|checkout-branch>] -b <branch> [<start-point>] [--title <title>] [--json]
+  tessera worktree create (--current | --project <project-id>) [--mode <branch-off|checkout-branch>] -b <branch> [<start-point>] [--title <title>] [--collection <collection-id>] [--json]
+  tessera worktree move <worktree-id> (--collection <collection-id> | --no-collection) [--json]
+  tessera collection list (--current | --project <project-id>) [--json]
+    Collections are made by the user in the app; use one only by its exact ID from collection list.
   tessera session list --worktree <worktree-id> [--json]
   tessera session show <session-id> [--json]
   tessera session search [<query>...] [--current | --project <project-id>] [--active-only] [--limit <1-100>] [--json]
@@ -509,6 +513,39 @@ function parseControlInvocation(argv, env) {
 
   if (
     commandArgs.length >= 3
+    && commandArgs[0] === 'collection'
+    && commandArgs[1] === 'list'
+  ) {
+    const selector = parseWorktreeProjectSelector(commandArgs.slice(2), 'Collection');
+    return {
+      descriptorPath,
+      kind: 'collection-list',
+      requestPath: selector.kind === 'current'
+        ? '/__tessera/control/v1/collections?current=1'
+        : `/__tessera/control/v1/collections?projectId=${encodeURIComponent(selector.projectId)}`,
+    };
+  }
+
+  if (
+    commandArgs.length >= 3
+    && commandArgs[0] === 'worktree'
+    && commandArgs[1] === 'move'
+  ) {
+    const worktreeId = commandArgs[2];
+    if (!worktreeId?.trim() || worktreeId.startsWith('-')) {
+      throw new Error('Worktree move requires a Worktree ID.');
+    }
+    const move = parseWorktreeMove(commandArgs.slice(3));
+    return {
+      descriptorPath,
+      kind: 'worktree-move',
+      requestPath: `/__tessera/control/v1/worktrees/${encodeURIComponent(worktreeId)}/move`,
+      requestBody: { collectionId: move.collectionId },
+    };
+  }
+
+  if (
+    commandArgs.length >= 3
     && commandArgs[0] === 'worktree'
     && commandArgs[1] === 'create'
   ) {
@@ -523,6 +560,7 @@ function parseControlInvocation(argv, env) {
         ...(creation.source.mode === 'branch-off' ? { branch: creation.branch } : {}),
         source: creation.source,
         ...(creation.title === undefined ? {} : { title: creation.title }),
+        ...(creation.collectionId === undefined ? {} : { collectionId: creation.collectionId }),
       },
     };
   }
@@ -871,6 +909,8 @@ function parseWorktreeCreation(args) {
   let branchSeen = false;
   let title;
   let titleSeen = false;
+  let collectionId;
+  let collectionSeen = false;
   let mode = 'branch-off';
   let modeSeen = false;
   let positionalOnly = false;
@@ -926,6 +966,15 @@ function parseWorktreeCreation(args) {
       index += 1;
       continue;
     }
+    if (!positionalOnly && arg === '--collection') {
+      if (collectionSeen) throw new Error('--collection may be supplied only once.');
+      const value = args[index + 1];
+      if (!value || value.startsWith('-')) throw new Error('--collection requires a Collection ID.');
+      collectionId = value;
+      collectionSeen = true;
+      index += 1;
+      continue;
+    }
     if (!positionalOnly && arg.startsWith('-')) {
       throw new Error(`Unknown Worktree creation option: ${arg}`);
     }
@@ -949,10 +998,39 @@ function parseWorktreeCreation(args) {
       ? { mode, branch }
       : { mode, baseRef: positionals[0] },
     ...(title === undefined ? {} : { title }),
+    ...(collectionId === undefined ? {} : { collectionId }),
   };
 }
 
-function parseWorktreeProjectSelector(args) {
+function parseWorktreeMove(args) {
+  let collectionId;
+  let collectionSeen = false;
+  let noCollection = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--collection') {
+      if (collectionSeen) throw new Error('--collection may be supplied only once.');
+      const value = args[index + 1];
+      if (!value || value.startsWith('-')) throw new Error('--collection requires a Collection ID.');
+      collectionId = value;
+      collectionSeen = true;
+      index += 1;
+      continue;
+    }
+    if (arg === '--no-collection') {
+      if (noCollection) throw new Error('--no-collection may be supplied only once.');
+      noCollection = true;
+      continue;
+    }
+    throw new Error(`Unknown Worktree move option: ${arg}`);
+  }
+  if (collectionSeen === noCollection) {
+    throw new Error('Exactly one of --collection <collection-id> and --no-collection is required.');
+  }
+  return { collectionId: collectionSeen ? collectionId : null };
+}
+
+function parseWorktreeProjectSelector(args, label = 'Worktree') {
   let current = false;
   let projectId = '';
   for (let index = 0; index < args.length; index += 1) {
@@ -970,7 +1048,7 @@ function parseWorktreeProjectSelector(args) {
       index += 1;
       continue;
     }
-    throw new Error(`Unknown Worktree selector: ${arg}`);
+    throw new Error(`Unknown ${label} selector: ${arg}`);
   }
   if (current === Boolean(projectId)) {
     throw new Error('Exactly one of --current and --project <project-id> is required.');
@@ -1237,6 +1315,33 @@ function isControlEnvelope(value) {
 const INVALID_SUCCESS_DATA = Symbol('invalid-success-data');
 
 function validateSuccessData(kind, data) {
+  if (kind === 'collection-list') {
+    if (!isRecord(data) || !isNonEmptyString(data.projectId) || !Array.isArray(data.collections)) {
+      return INVALID_SUCCESS_DATA;
+    }
+    const collections = data.collections.map((collection) => (
+      isRecord(collection)
+      && isNonEmptyString(collection.collectionId)
+      && typeof collection.label === 'string'
+      && typeof collection.color === 'string'
+        ? {
+            collectionId: collection.collectionId,
+            label: collection.label,
+            color: collection.color,
+          }
+        : null
+    ));
+    return collections.some((collection) => collection === null)
+      ? INVALID_SUCCESS_DATA
+      : { projectId: data.projectId, collections };
+  }
+  if (kind === 'worktree-move') {
+    if (!isRecord(data) || !isNonEmptyString(data.worktreeId)
+      || !(data.collectionId === null || isNonEmptyString(data.collectionId))) {
+      return INVALID_SUCCESS_DATA;
+    }
+    return { worktreeId: data.worktreeId, collectionId: data.collectionId };
+  }
   if (kind === 'session-progress') {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId) || typeof data.title !== 'string' ||
         typeof data.titlePinned !== 'boolean') return INVALID_SUCCESS_DATA;
@@ -1446,6 +1551,18 @@ function writeHumanSuccess(kind, data) {
   }
   if (kind === 'worktree-create') {
     process.stdout.write(`${data.worktreeId}\n${data.title}\n${data.branch}\n${data.path}\n`);
+    return;
+  }
+  if (kind === 'worktree-move') {
+    process.stdout.write(data.collectionId === null
+      ? `Removed Worktree ${data.worktreeId} from its Collection\n`
+      : `Moved Worktree ${data.worktreeId} to Collection ${data.collectionId}\n`);
+    return;
+  }
+  if (kind === 'collection-list') {
+    for (const collection of data.collections) {
+      process.stdout.write(`${collection.collectionId}\t${collection.label}\t${collection.color}\n`);
+    }
     return;
   }
   if (kind === 'session-list') {

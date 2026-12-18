@@ -41,6 +41,20 @@ Create an isolated Worktree with explicit Git inputs:
 
 If `--current` is unavailable, use `--project "$project_id"` with an exact observed Project ID. If preparation fails, preserve the returned resource information, stop the autonomous recipe, and report the structured error. Continue past preparation failure only when the user explicitly requests recovery.
 
+## Put Worktrees into a Collection
+
+Collections group a Project's Worktrees in the app. Use only Collections the user already made; never create or guess one, and select by exact ID, not by label. List them, then pass the chosen ID when creating a Worktree, or move an existing Worktree the user pointed you to:
+
+```sh
+"$TESSERA_CLI_COMMAND" collection list --current --json
+"$TESSERA_CLI_COMMAND" worktree create --current \
+  -b "$new_branch" "$start_point" --collection "$collection_id" --json
+"$TESSERA_CLI_COMMAND" worktree move "$worktree_id" --collection "$collection_id" --json
+"$TESSERA_CLI_COMMAND" worktree move "$worktree_id" --no-collection --json
+```
+
+`COLLECTION_NOT_FOUND` means the ID is not a Collection of that Worktree's Project; the Worktree is not created in that case. Every Worktree in the JSON output reports `collectionId` (`null` when it is in none). Move a pre-existing Worktree only when the user asks.
+
 ## Launch and observe a Session
 
 Choose an explicit provider ID; do not silently inherit the caller's provider. When the user explicitly chooses a Claude Code or Codex model or effort, pass it with `--model` and `--effort`; otherwise omit both options so the provider's own defaults remain in effect. For Codex, pass `--fast` or `--no-fast` only when the user explicitly chooses that service tier. Do not invent a model, effort, or service tier on the user's behalf. For a multiline initial prompt, prefer stdin so shell quoting cannot alter the content:

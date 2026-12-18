@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { configureSharedProviderControlCliBridge } from '@/lib/terminal/shared-provider-launch-module';
 import { createControlCliBridgeFactory } from './cli-bridge';
+import { createDatabaseControlCollectionSource } from './database-collection-source';
 import { createDatabaseControlProjectSource } from './database-project-source';
 import { createDatabaseControlSessionCatalog } from './database-session-catalog';
 import { createDatabaseControlSessionSource } from './database-session-source';
@@ -19,6 +20,7 @@ import { createTerminalControlSessionObserver } from './session-observer';
 import { createWebSocketControlSessionOpener } from './session-opener';
 import { createDatabaseControlSessionRenamer } from './session-renamer';
 import { resolveControlUserId } from './user-context';
+import { createDatabaseControlWorktreeCollectionMover } from './worktree-collection-mover';
 import { createDatabaseControlWorktreeCreator } from './worktree-creator';
 import { SettingsManager } from '@/lib/settings/manager';
 import { captureServerTelemetryEvent } from '@/lib/telemetry/server';
@@ -91,6 +93,10 @@ export async function startControlRuntimeHost(
         projects: createDatabaseControlProjectSource(),
         worktrees: createDatabaseControlWorktreeSource(),
         worktreeCreator: createDatabaseControlWorktreeCreator({
+          resolveUserId: requireUserId,
+        }),
+        collections: createDatabaseControlCollectionSource(),
+        worktreeCollectionMover: createDatabaseControlWorktreeCollectionMover({
           resolveUserId: requireUserId,
         }),
         sessions: createDatabaseControlSessionSource(),

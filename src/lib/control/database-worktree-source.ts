@@ -23,12 +23,16 @@ interface WorktreeRow {
   worktree_path: string | null;
   preparation_status: string | null;
   preparation_phase: string | null;
+  collection_id: string | null;
 }
 
 const WORKTREE_PROJECTION_SQL = `
   SELECT public_worktree_id, project_id, title, worktree_branch,
          ${PARENT_FIRST_WORKTREE_PATH_SQL} AS worktree_path,
-         preparation_status, preparation_phase
+         preparation_status, preparation_phase,
+         CASE WHEN collection_id IN (
+           SELECT id FROM collections WHERE project_id = tasks.project_id
+         ) THEN collection_id END AS collection_id
   FROM tasks
 `;
 
@@ -41,7 +45,7 @@ export function createDatabaseControlWorktreeSource(): ControlWorktreeSource {
           ${WORKTREE_PROJECTION_SQL}
           WHERE public_worktree_id = ?
         `).get(task.worktreeId) as WorktreeRow | undefined;
-        return row ? [toControlWorktreeRecord(row, task.sessions)] : [];
+        return row ? [toControlWorktreeRecord(row, task.sessions, task.collectionId)] : [];
       });
     },
     get: (worktreeId) => {
@@ -61,6 +65,7 @@ export function persistDatabaseControlWorktree(input: {
   filesystemPath: string;
   creationScope?: WorktreeCreationScope;
   startPoint?: string;
+  collectionId?: string;
 }): { taskId: string; worktree: ControlWorktreeRecord } {
   const taskId = `task_${randomUUID()}`;
   const worktreeId = createTask({
@@ -71,6 +76,7 @@ export function persistDatabaseControlWorktree(input: {
     worktreePath: input.filesystemPath,
     creationScope: input.creationScope,
     startPoint: input.startPoint,
+    collectionId: input.collectionId,
   });
   const worktree = createDatabaseControlWorktreeSource().get(worktreeId);
   if (!worktree) {
@@ -82,6 +88,7 @@ export function persistDatabaseControlWorktree(input: {
 function toControlWorktreeRecord(
   row: WorktreeRow,
   projectedSessions?: TaskSession[],
+  projectedCollectionId?: string,
 ): ControlWorktreeRecord {
   return {
     worktreeId: row.public_worktree_id,
@@ -91,6 +98,9 @@ function toControlWorktreeRecord(
     filesystemPath: row.worktree_path,
     preparationStatus: readPreparationStatus(row.preparation_status),
     preparationPhase: readPreparationPhase(row.preparation_phase),
+    // A project view only shows Collections of its own Project, so a listed Worktree
+    // reports what that view shows; a direct lookup reports its owning Project's.
+    collectionId: projectedSessions ? projectedCollectionId ?? null : row.collection_id,
     sessions: projectedSessions
       ? projectedSessions.map((session) => ({
           sessionId: session.id,
