@@ -324,6 +324,7 @@ test('the CLI creates a zero-session Worktree from exact explicit Git inputs', a
         phase: 'before',
         afterRunning: false,
       },
+      collectionId: null,
       sessions: [],
     });
 
@@ -985,6 +986,7 @@ async function startRuntime(
         branch: string;
         startPoint: string;
         title?: string;
+        collectionId?: string;
       }) => {
         const worktree: ControlWorktreeRecord = {
           worktreeId: `wt_created_${worktrees.length + 1}`,
@@ -994,6 +996,7 @@ async function startRuntime(
           filesystemPath: `/worktrees/${request.branch}`,
           preparationStatus: 'succeeded',
           preparationPhase: 'before',
+          collectionId: request.collectionId ?? null,
           sessions: [],
         };
         worktrees.push(worktree);

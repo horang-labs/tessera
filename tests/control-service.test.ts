@@ -31,6 +31,7 @@ const WORKTREES: ControlWorktreeRecord[] = [
     filesystemPath: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\work\\alpha-worktree',
     preparationStatus: 'running',
     preparationPhase: 'after',
+    collectionId: 'col_aaaa1111',
     sessions: [{
       sessionId: 'session-one',
       title: 'Session one',
@@ -46,6 +47,7 @@ const WORKTREES: ControlWorktreeRecord[] = [
     filesystemPath: null,
     preparationStatus: 'never_run',
     preparationPhase: 'before',
+    collectionId: null,
     sessions: [],
   },
 ];
@@ -149,6 +151,7 @@ test('Worktree reads use exact public IDs and expose caller-readable public DTOs
         branch: 'feature/public-one',
         path: '/home/work/alpha-worktree',
         preparation: { status: 'running', phase: 'after', afterRunning: true },
+        collectionId: 'col_aaaa1111',
         sessions: [{
           sessionId: 'session-one',
           title: 'Session one',
@@ -163,6 +166,7 @@ test('Worktree reads use exact public IDs and expose caller-readable public DTOs
         branch: null,
         path: null,
         preparation: { status: 'never_run', phase: 'before', afterRunning: false },
+        collectionId: null,
         sessions: [],
       },
     ],
@@ -241,3 +245,81 @@ function collectKeys(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(collectKeys);
   return Object.entries(value).flatMap(([key, nested]) => [key, ...collectKeys(nested)]);
 }
+
+test('Collection reads and moves are scoped to the Worktree Project and need their adapters', async () => {
+  const moves: Array<{ worktreeId: string; collectionId: string | null }> = [];
+  const collections = [
+    { collectionId: 'col_aaaa1111', projectId: 'project-exact-id', label: 'Mine', color: '#111111' },
+    { collectionId: 'col_bbbb2222', projectId: 'project-other', label: 'Theirs', color: '#222222' },
+  ];
+  const service = createControlService({
+    appVersion: '1.2.3',
+    runtimeId: 'runtime-one',
+    projects: {
+      list: () => PROJECTS,
+      get: (projectId) => PROJECTS.find((project) => project.id === projectId),
+    },
+    worktrees: {
+      list: (projectId) => WORKTREES.filter((worktree) => worktree.projectId === projectId),
+      get: (worktreeId) => WORKTREES.find((worktree) => worktree.worktreeId === worktreeId),
+    },
+    collections: {
+      list: (projectId) => collections.filter((collection) => collection.projectId === projectId),
+      exists: (projectId, collectionId) => collections.some((collection) => (
+        collection.projectId === projectId && collection.collectionId === collectionId
+      )),
+    },
+    worktreeCollectionMover: { move: async (worktreeId, collectionId) => { moves.push({ worktreeId, collectionId }); } },
+  });
+  const context = { agentEnvironment: 'wsl' as const, projectId: 'project-exact-id' };
+
+  assert.deepEqual(await service.listCollections({ kind: 'current' }, context), {
+    projectId: 'project-exact-id',
+    collections: [{ collectionId: 'col_aaaa1111', label: 'Mine', color: '#111111' }],
+  });
+  await assert.rejects(
+    service.listCollections({ kind: 'project', projectId: 'missing' }, context),
+    (error: unknown) => error instanceof ControlOperationError && error.code === 'PROJECT_NOT_FOUND',
+  );
+
+  assert.deepEqual(
+    await service.moveWorktree('wt_zero_session', 'col_aaaa1111', context),
+    { worktreeId: 'wt_zero_session', collectionId: 'col_aaaa1111' },
+  );
+  assert.deepEqual(
+    await service.moveWorktree('wt_zero_session', null, context),
+    { worktreeId: 'wt_zero_session', collectionId: null },
+  );
+  for (const collectionId of ['col_bbbb2222', 'col_missing']) {
+    await assert.rejects(
+      service.moveWorktree('wt_zero_session', collectionId, context),
+      (error: unknown) => error instanceof ControlOperationError
+        && error.code === 'COLLECTION_NOT_FOUND' && error.httpStatus === 404,
+    );
+  }
+  await assert.rejects(
+    service.moveWorktree('wt_missing', 'col_aaaa1111', context),
+    (error: unknown) => error instanceof ControlOperationError && error.code === 'WORKTREE_NOT_FOUND',
+  );
+  assert.deepEqual(moves, [
+    { worktreeId: 'wt_zero_session', collectionId: 'col_aaaa1111' },
+    { worktreeId: 'wt_zero_session', collectionId: null },
+  ]);
+
+  await assert.rejects(
+    service.createWorktree({
+      selector: { kind: 'current' }, branch: 'feature/x', startPoint: 'main', collectionId: 'col_bbbb2222',
+    }, context),
+    (error: unknown) => error instanceof ControlOperationError && error.code === 'COLLECTION_NOT_FOUND',
+  );
+
+  const bare = makeService();
+  await assert.rejects(
+    bare.listCollections({ kind: 'current' }, context),
+    (error: unknown) => error instanceof ControlOperationError && error.code === 'INSTANCE_UNAVAILABLE',
+  );
+  await assert.rejects(
+    bare.moveWorktree('wt_zero_session', null, context),
+    (error: unknown) => error instanceof ControlOperationError && error.code === 'INSTANCE_UNAVAILABLE',
+  );
+});

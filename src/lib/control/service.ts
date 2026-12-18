@@ -27,6 +27,7 @@ export type ControlErrorCode =
   | 'BRANCH_ALREADY_CHECKED_OUT'
   | 'BRANCH_NOT_FOUND'
   | 'CALLER_CONTEXT_UNAVAILABLE'
+  | 'COLLECTION_NOT_FOUND'
   | 'CONTROL_VERSION_MISMATCH'
   | 'INSTANCE_UNAVAILABLE'
   | 'INVALID_USAGE'
@@ -99,12 +100,45 @@ export interface ControlWorktreeRecord {
   filesystemPath: string | null;
   preparationStatus: PreparationStatus;
   preparationPhase: PreparationPhase;
+  /** The user-made Collection holding this Worktree, or null when it is in none. */
+  collectionId: string | null;
   sessions: ControlWorktreeSessionRecord[];
 }
 
 export interface ControlWorktreeSource {
   list(projectId: string): ControlWorktreeRecord[];
   get(worktreeId: string): ControlWorktreeRecord | undefined;
+}
+
+export interface ControlCollectionRecord {
+  collectionId: string;
+  projectId: string;
+  label: string;
+  color: string;
+}
+
+/** Collections are made by the user in the app; Control only reads them. */
+export interface ControlCollectionSource {
+  /** Collections of one Project in the order the app shows them. */
+  list(projectId: string): ControlCollectionRecord[];
+  /** True only when the Collection belongs to exactly that Project. */
+  exists(projectId: string, collectionId: string): boolean;
+}
+
+/** Puts a Worktree into a Collection (or takes it out) and refreshes every window. */
+export interface ControlWorktreeCollectionMover {
+  move(worktreeId: string, collectionId: string | null): Promise<void>;
+}
+
+export interface PublicCollectionDto {
+  collectionId: string;
+  label: string;
+  color: string;
+}
+
+export interface PublicMovedWorktreeDto {
+  worktreeId: string;
+  collectionId: string | null;
 }
 
 export interface ControlSessionRecord {
@@ -280,6 +314,7 @@ export interface ControlWorktreeCreationRequest {
   startPoint: string;
   source?: WorktreeCreationSource;
   title?: string;
+  collectionId?: string;
 }
 
 export interface ControlCreatedWorktreeRecord {
@@ -328,6 +363,7 @@ export interface PublicWorktreeDto {
     phase: PreparationPhase;
     afterRunning: boolean;
   };
+  collectionId: string | null;
   sessions: ControlWorktreeSessionRecord[];
 }
 
@@ -356,6 +392,10 @@ export interface ControlService {
     context: ControlCallerContext,
   ): Promise<{ worktrees: PublicWorktreeDto[] }>;
   showWorktree(worktreeId: string, context: ControlCallerContext): Promise<PublicWorktreeDto>;
+  listCollections(
+    selector: ControlProjectSelector,
+    context: ControlCallerContext,
+  ): Promise<{ projectId: string; collections: PublicCollectionDto[] }>;
   createWorktree(
     request: {
       selector: ControlProjectSelector;
@@ -363,9 +403,15 @@ export interface ControlService {
       startPoint: string;
       source?: WorktreeCreationSource;
       title?: string;
+      collectionId?: string;
     },
     context: ControlCallerContext,
   ): Promise<PublicCreatedWorktreeDto>;
+  moveWorktree(
+    worktreeId: string,
+    collectionId: string | null,
+    context: ControlCallerContext,
+  ): Promise<PublicMovedWorktreeDto>;
   listSessions(
     worktreeId: string,
     context: ControlCallerContext,
@@ -461,6 +507,8 @@ export function createControlService(options: {
   projects: ControlProjectSource;
   worktrees: ControlWorktreeSource;
   worktreeCreator?: ControlWorktreeCreator;
+  collections?: ControlCollectionSource;
+  worktreeCollectionMover?: ControlWorktreeCollectionMover;
   sessions?: ControlSessionSource;
   sessionMutator?: ControlSessionMutator;
   sessionObserver?: ControlSessionObserver;
@@ -476,6 +524,8 @@ export function createControlService(options: {
     projects,
     worktrees,
     worktreeCreator,
+    collections,
+    worktreeCollectionMover,
     sessions,
     sessionMutator,
     sessionObserver,
@@ -545,6 +595,43 @@ export function createControlService(options: {
       return toPublicWorktree(worktree, context);
     },
 
+    async listCollections(selector, context) {
+      const projectId = resolveSelectedProjectId(selector, context);
+      if (!projects.get(projectId)) {
+        throw new ControlOperationError(
+          'PROJECT_NOT_FOUND',
+          'The requested Project does not exist.',
+          404,
+          { projectId },
+        );
+      }
+      return {
+        projectId,
+        collections: requireCollections(collections).list(projectId).map((collection) => ({
+          collectionId: collection.collectionId,
+          label: collection.label,
+          color: collection.color,
+        })),
+      };
+    },
+
+    async moveWorktree(worktreeId, collectionId) {
+      const source = requireCollections(collections);
+      if (!worktreeCollectionMover) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE',
+          'This Tessera runtime cannot move Worktrees.',
+          503,
+        );
+      }
+      const worktree = requireWorktree(worktrees, worktreeId);
+      if (collectionId !== null) {
+        requireProjectCollection(source, worktree.projectId, collectionId);
+      }
+      await worktreeCollectionMover.move(worktreeId, collectionId);
+      return { worktreeId, collectionId };
+    },
+
     async createWorktree(request, context) {
       if (!request.branch || !request.branch.trim()) {
         throw new ControlOperationError(
@@ -576,6 +663,14 @@ export function createControlService(options: {
           'The requested Project does not exist.',
           404,
           { projectId },
+        );
+      }
+      // Checked before anything is created so a wrong ID never leaves a stray Worktree.
+      if (request.collectionId !== undefined) {
+        requireProjectCollection(
+          requireCollections(collections),
+          projectId,
+          request.collectionId,
         );
       }
       const compatibility = validateProjectEnvironment(
@@ -610,6 +705,7 @@ export function createControlService(options: {
           startPoint: request.startPoint,
           ...(request.source === undefined ? {} : { source: request.source }),
           ...(request.title === undefined ? {} : { title: request.title }),
+          ...(request.collectionId === undefined ? {} : { collectionId: request.collectionId }),
         });
       } catch (error) {
         if (!(error instanceof ControlWorktreeCreationError)) throw error;
@@ -900,6 +996,31 @@ function requireWorktree(
   );
 }
 
+function requireCollections(
+  collections: ControlCollectionSource | undefined,
+): ControlCollectionSource {
+  if (collections) return collections;
+  throw new ControlOperationError(
+    'INSTANCE_UNAVAILABLE',
+    'This Tessera runtime cannot read Collections.',
+    503,
+  );
+}
+
+function requireProjectCollection(
+  collections: ControlCollectionSource,
+  projectId: string,
+  collectionId: string,
+): void {
+  if (collections.exists(projectId, collectionId)) return;
+  throw new ControlOperationError(
+    'COLLECTION_NOT_FOUND',
+    'The requested Collection does not exist in this Project.',
+    404,
+    { collectionId, projectId },
+  );
+}
+
 function requireSessionSupport(
   sessions: ControlSessionSource | undefined,
   sessionMutator: ControlSessionMutator | undefined,
@@ -1093,6 +1214,7 @@ function toPublicWorktree(
       afterRunning: worktree.preparationStatus === 'running'
         && worktree.preparationPhase === 'after',
     },
+    collectionId: worktree.collectionId ?? null,
     sessions: worktree.sessions.map((session) => ({ ...session })),
   };
 }

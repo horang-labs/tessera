@@ -29,6 +29,8 @@ export type ControlTelemetryOperation =
   | 'worktree_list'
   | 'worktree_show'
   | 'worktree_create'
+  | 'worktree_move'
+  | 'collection_list'
   | 'session_list'
   | 'session_show'
   | 'session_search'
@@ -176,19 +178,17 @@ export function createControlHttpHandler(options: {
         return true;
       }
 
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/collections`) {
+        requireMethod(request, 'GET');
+        writeSuccess(response, await service.listCollections(
+          readProjectSelector(requestUrl?.searchParams, 'Collection'),
+          context,
+        ));
+        return true;
+      }
+
       if (pathname === `${CONTROL_ROUTE_PREFIX}/worktrees`) {
-        const current = requestUrl?.searchParams.get('current');
-        const projectId = requestUrl?.searchParams.get('projectId');
-        if ((current === '1') === Boolean(projectId)) {
-          throw new ControlOperationError(
-            'INVALID_USAGE',
-            'Exactly one Worktree Project selector is required.',
-            400,
-          );
-        }
-        const selector = current === '1'
-          ? { kind: 'current' as const }
-          : { kind: 'project' as const, projectId: projectId as string };
+        const selector = readProjectSelector(requestUrl?.searchParams, 'Worktree');
         if (request.method === 'GET') {
           writeSuccess(response, await service.listWorktrees(selector, context));
           return true;
@@ -196,6 +196,25 @@ export function createControlHttpHandler(options: {
         requireMethod(request, 'POST');
         const body = await readWorktreeCreationBody(request);
         writeSuccess(response, await service.createWorktree({ selector, ...body }, context));
+        return true;
+      }
+
+      const worktreeMoveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/move$`),
+      );
+      if (worktreeMoveMatch) {
+        requireMethod(request, 'POST');
+        const worktreeId = decodeControlId(worktreeMoveMatch[1], 'Worktree');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['collectionId'], 'Worktree move');
+        if (!Object.hasOwn(body, 'collectionId')) {
+          throw new ControlOperationError('INVALID_USAGE', 'A Collection ID or null is required.', 400);
+        }
+        writeSuccess(response, await service.moveWorktree(
+          worktreeId,
+          parseCollectionId(body.collectionId, true),
+          context,
+        ));
         return true;
       }
 
@@ -445,6 +464,11 @@ export function classifyControlTelemetryOperation(
     if (method === 'POST') return 'worktree_create';
     return null;
   }
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/collections` && method === 'GET') return 'collection_list';
+  if (
+    new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/[^/]+/move$`).test(pathname)
+    && method === 'POST'
+  ) return 'worktree_move';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'GET') return 'session_search';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'POST') return 'session_create';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions/launch` && method === 'POST') {
@@ -527,6 +551,34 @@ function readSessionSearchParams(params: URLSearchParams): {
   };
 }
 
+function readProjectSelector(
+  params: URLSearchParams | undefined,
+  label: string,
+): { kind: 'current' } | { kind: 'project'; projectId: string } {
+  const current = params?.get('current');
+  const projectId = params?.get('projectId');
+  if ((current === '1') === Boolean(projectId)) {
+    throw new ControlOperationError(
+      'INVALID_USAGE',
+      `Exactly one ${label} Project selector is required.`,
+      400,
+    );
+  }
+  return current === '1'
+    ? { kind: 'current' }
+    : { kind: 'project', projectId: projectId as string };
+}
+
+function parseCollectionId(value: unknown, allowNull: true): string | null;
+function parseCollectionId(value: unknown, allowNull: false): string;
+function parseCollectionId(value: unknown, allowNull: boolean): string | null {
+  if (value === null && allowNull) return null;
+  if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+    throw new ControlOperationError('INVALID_USAGE', 'A Collection ID is required.', 400);
+  }
+  return value;
+}
+
 function requireMethod(request: IncomingMessage, expected: 'GET' | 'POST'): void {
   if (request.method !== expected) {
     throw new ControlOperationError('INVALID_USAGE', 'The Control request is invalid.', 400);
@@ -538,10 +590,11 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
   startPoint: string;
   source?: WorktreeCreationSource;
   title?: string;
+  collectionId?: string;
 }> {
   const body = await readJsonObject(request);
   const unknownKey = Object.keys(body).find(
-    (key) => !['branch', 'startPoint', 'source', 'title'].includes(key),
+    (key) => !['branch', 'startPoint', 'source', 'title', 'collectionId'].includes(key),
   );
   if (unknownKey) {
     throw new ControlOperationError('INVALID_USAGE', `Unsupported Worktree field: ${unknownKey}`, 400);
@@ -549,6 +602,9 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
   if (body.title !== undefined && (typeof body.title !== 'string' || !body.title.trim())) {
     throw new ControlOperationError('INVALID_USAGE', 'A Worktree title must not be empty.', 400);
   }
+  const collection = body.collectionId === undefined
+    ? {}
+    : { collectionId: parseCollectionId(body.collectionId, false) };
   if (body.source !== undefined) {
     const source = parseControlWorktreeSource(body.source);
     if (source.mode === 'checkout-branch') {
@@ -557,6 +613,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
         startPoint: source.branch,
         source,
         ...(body.title === undefined ? {} : { title: body.title as string }),
+        ...collection,
       };
     }
     if (typeof body.branch !== 'string' || !body.branch.trim()) {
@@ -567,6 +624,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
       startPoint: source.baseRef ?? 'HEAD',
       source,
       ...(body.title === undefined ? {} : { title: body.title as string }),
+      ...collection,
     };
   }
   if (typeof body.branch !== 'string' || !body.branch.trim()) {
@@ -579,6 +637,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
     branch: body.branch,
     startPoint: body.startPoint,
     ...(body.title === undefined ? {} : { title: body.title as string }),
+    ...collection,
   };
 }
 
