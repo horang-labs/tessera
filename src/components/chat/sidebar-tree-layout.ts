@@ -19,7 +19,7 @@ export const SIDEBAR_TREE_LEADING_SLOT = 'flex h-3.5 w-3.5 shrink-0 items-center
  * 0.8125rem × leading-snug (1.375) = 1.1171875rem tall; a 14px (0.875rem) slot
  * sits centered in it with a (1.1171875 - 0.875) / 2 rem top margin.
  */
-export const SIDEBAR_TREE_TITLE_CLAMP = 'line-clamp-2 break-keep [overflow-wrap:anywhere]';
+export const SIDEBAR_TREE_TITLE_CLAMP = 'sidebar-tree-title line-clamp-2 break-keep [overflow-wrap:anywhere]';
 export const SIDEBAR_TREE_FIRST_LINE_SLOT = 'self-start mt-[0.12109375rem]';
 export const SIDEBAR_TREE_FIRST_LINE_BOX = 'self-start h-[1.1171875rem]';
 export const SIDEBAR_TREE_INDENT_GUIDE =
