@@ -6,7 +6,7 @@ import {
   readPreparationPhase,
   readPreparationStatus,
 } from '@/lib/projects/preparation-status-policy';
-import { getProjectViewWorktrees } from '@/lib/projects/project-view-projection';
+import { getProjectViewWorktrees, loadProjectViewBranches } from '@/lib/projects/project-view-projection';
 import type { TaskSession } from '@/types/task-entity';
 import type {
   ControlWorktreeRecord,
@@ -38,8 +38,9 @@ const WORKTREE_PROJECTION_SQL = `
 
 export function createDatabaseControlWorktreeSource(): ControlWorktreeSource {
   return {
-    list: (projectId) => {
-      return getProjectViewWorktrees(projectId).flatMap((task) => {
+    list: async (projectId) => {
+      const branches = await loadProjectViewBranches(projectId);
+      return getProjectViewWorktrees(projectId, new Set(), { branches }).flatMap((task) => {
         if (!task.worktreeId || task.worktreeDeletedAt) return [];
         const row = getDb().prepare(`
           ${WORKTREE_PROJECTION_SQL}

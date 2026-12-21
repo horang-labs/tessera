@@ -5,7 +5,12 @@
 import { normalizePreparationScript } from '@/lib/projects/preparation-script-policy';
 import type { PreparationPhase } from '@/lib/projects/preparation-status-policy';
 import { getDb } from './database';
-import { getWorktree, resolveCanonicalWorktree, type CanonicalWorktree } from './worktrees';
+import {
+  getWorktree,
+  resolveCanonicalWorktree,
+  type CanonicalWorktree,
+  type WorktreeBranches,
+} from './worktrees';
 import { backfillCanonicalProjectViewMembership } from '@/lib/projects/project-view-membership';
 
 export interface ProjectRow {
@@ -68,9 +73,12 @@ export function registerProject(
   backfillCanonicalProjectViewMembership(db, id);
 }
 
-export function getProjectWorktree(projectId: string): CanonicalWorktree | undefined {
+export function getProjectWorktree(
+  projectId: string,
+  branches?: WorktreeBranches,
+): CanonicalWorktree | undefined {
   const row = getProject(projectId);
-  return row?.project_worktree_id ? getWorktree(row.project_worktree_id) : undefined;
+  return row?.project_worktree_id ? getWorktree(row.project_worktree_id, branches) : undefined;
 }
 
 /**
