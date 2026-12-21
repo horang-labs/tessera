@@ -106,7 +106,7 @@ test('the persistence adapter lists zero-session Worktrees and resolves only pub
   `).run();
 
   const source = adapter.createDatabaseControlWorktreeSource();
-  const listed = source.list('adapter-project');
+  const listed = await source.list('adapter-project');
   assert.equal(listed.length, 2);
   assert.deepEqual(listed.map((worktree) => ({
     title: worktree.title,
@@ -130,7 +130,7 @@ test('the persistence adapter lists zero-session Worktrees and resolves only pub
   database.getDb().prepare(`
     UPDATE tasks SET archived = 1, worktree_deleted_at = ? WHERE id = 'adapter-zero'
   `).run('2026-08-03T00:00:00.000Z');
-  assert.equal(source.list('adapter-project').some(
+  assert.equal((await source.list('adapter-project')).some(
     (worktree) => worktree.worktreeId === zeroSessionPublicId,
   ), false);
   assert.equal(source.get(zeroSessionPublicId)?.sessions.length, 0);

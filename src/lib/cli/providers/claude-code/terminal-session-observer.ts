@@ -118,7 +118,7 @@ export async function isClaudeSessionInBackgroundJob(options: {
   let state: Record<string, unknown>;
   try {
     state = JSON.parse(
-      fs.readFileSync(path.join(jobsRoot, providerSessionId.slice(0, 8), 'state.json'), 'utf8'),
+      await fs.promises.readFile(path.join(jobsRoot, providerSessionId.slice(0, 8), 'state.json'), 'utf8'),
     ) as Record<string, unknown>;
   } catch {
     return false;
