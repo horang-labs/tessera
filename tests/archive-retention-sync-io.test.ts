@@ -92,6 +92,32 @@ test('a retention pass with nothing expired never reads checkouts synchronously'
   assert.equal(reads, 0);
 });
 
+test('listing Project Views and archiving a Session never read checkouts synchronously', async () => {
+  const dbTasks = await import('../src/lib/db/tasks');
+  const projection = await import('../src/lib/projects/project-view-projection');
+  const { archiveSession } = await import('../src/lib/session/session-archive');
+  dbTasks.setTaskArchived('one', false);
+  try {
+    // The live checkout moved to another branch than the one recorded at creation.
+    fs.writeFileSync(path.join(dataDir, 'one', '.git', 'HEAD'), 'ref: refs/heads/switched\n');
+    const projectId = dbTasks.getTask('one')!.projectId;
+    const reads = await countSyncCheckoutReads(async () => {
+      assert.deepEqual(projection.getTaskProjectViewIds('one'), [projectId]);
+      const branches = await projection.loadProjectViewBranches(projectId);
+      assert.deepEqual([...branches.values()].sort(), ['project', 'switched']);
+      const listed = projection.getProjectViewWorktrees(projectId, new Set(), { branches });
+      assert.deepEqual(listed.map(({ id }) => id), ['one']);
+      const view = projection.getProjectViewProjection(projectId, { branches });
+      assert.equal(view.projectWorktree?.currentBranch, 'project');
+      projection.getProjectViewCreationBranches(projectId, branches);
+      await archiveSession('session-one', true);
+    });
+    assert.equal(reads, 0);
+  } finally {
+    dbTasks.setTaskArchived('one', true);
+  }
+});
+
 test('the Archive list still reports every Project View a restore reappears in', async () => {
   const { items } = await archiveService.listArchiveItems();
   assert.equal(items.length, 3);

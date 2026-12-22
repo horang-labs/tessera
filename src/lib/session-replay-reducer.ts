@@ -119,11 +119,33 @@ export function buildActiveInteractivePrompt(
   };
 }
 
+/** Positions of messages that later events update, extended as messages are appended. */
+interface MessageIndex {
+  positions: Map<string, number>;
+  scanned: number;
+}
+
+function upsertKey(message: EnhancedMessage): string | null {
+  if (message.type === 'tool_call' || message.type === 'workflow') return `${message.type}:${message.id}`;
+  return message.type === 'thinking' && message.thinkingId ? `thinking:${message.thinkingId}` : null;
+}
+
+/** First message with this upsert key. Batch replay passes an index so each lookup is O(1). */
+function findUpsertTarget(messages: EnhancedMessage[], key: string, index?: MessageIndex): number {
+  if (!index) return messages.findIndex((message) => upsertKey(message) === key);
+  for (; index.scanned < messages.length; index.scanned += 1) {
+    const candidate = upsertKey(messages[index.scanned]);
+    if (candidate && !index.positions.has(candidate)) index.positions.set(candidate, index.scanned);
+  }
+  return index.positions.get(key) ?? -1;
+}
+
 function upsertToolCallMessage(
   state: SessionReplayState,
   sessionId: string,
   event: Extract<SessionReplayEvent, { type: 'tool_call' }>,
   options: { lazyToolOutput?: boolean },
+  index?: MessageIndex,
 ): void {
   const hasDeferredOutput = !!(event.output || event.error || event.toolUseResult);
   const output = options.lazyToolOutput && hasDeferredOutput ? undefined : event.output;
@@ -132,8 +154,8 @@ function upsertToolCallMessage(
   const hasOutput = hasDeferredOutput ? true : undefined;
 
   if (event.toolUseId) {
-    const existingIdx = state.messages.findIndex(
-      (message) => message.type === 'tool_call' && message.id === `hist-tool-${event.toolUseId}`,
+    const existingIdx = findUpsertTarget(
+      state.messages, `tool_call:hist-tool-${event.toolUseId}`, index,
     );
 
     if (existingIdx !== -1) {
@@ -184,11 +206,10 @@ function upsertStreamingThinkingMessage(
   state: SessionReplayState,
   sessionId: string,
   event: Extract<SessionReplayEvent, { type: 'thinking_start' | 'thinking_delta' }>,
+  index?: MessageIndex,
 ): void {
   const existingIdx = event.thinkingId
-    ? state.messages.findIndex(
-        (message) => message.type === 'thinking' && message.thinkingId === event.thinkingId,
-      )
+    ? findUpsertTarget(state.messages, `thinking:${event.thinkingId}`, index)
     : -1;
 
   if (existingIdx === -1) {
@@ -263,11 +284,10 @@ function upsertWorkflowMessage(
   state: SessionReplayState,
   sessionId: string,
   event: Extract<SessionReplayEvent, { type: 'workflow_event' }>,
+  index?: MessageIndex,
 ): void {
   const id = workflowMessageId(event.taskId);
-  const existingIdx = state.messages.findIndex(
-    (message) => message.type === 'workflow' && message.id === id,
-  );
+  const existingIdx = findUpsertTarget(state.messages, `workflow:${id}`, index);
   const existing = existingIdx !== -1 ? (state.messages[existingIdx] as WorkflowMessage) : undefined;
 
   // Ignore terminal/update events for unknown runs — nothing to render.
@@ -370,7 +390,17 @@ export function applySessionReplayEvent(
     activeInteractivePrompt: currentState.activeInteractivePrompt,
     todoSnapshot: currentState.todoSnapshot,
   };
+  return applyEventInPlace(sessionId, state, event, options);
+}
 
+/** Mutates `state` (never the messages inside it). Callers own the state they pass. */
+function applyEventInPlace(
+  sessionId: string,
+  state: SessionReplayState,
+  event: SessionReplayEvent,
+  options: { lazyToolOutput?: boolean },
+  index?: MessageIndex,
+): SessionReplayState {
   switch (event.type) {
     case 'user_message':
       state.messages.push(
@@ -456,7 +486,7 @@ export function applySessionReplayEvent(
 
     case 'thinking_start':
     case 'thinking_delta':
-      upsertStreamingThinkingMessage(state, sessionId, event);
+      upsertStreamingThinkingMessage(state, sessionId, event, index);
       return state;
 
     case 'system': {
@@ -497,12 +527,12 @@ export function applySessionReplayEvent(
         const snapshot = canonicalTodoSnapshot(event.toolUseResult);
         if (snapshot) state.todoSnapshot = snapshot;
       }
-      upsertToolCallMessage(state, sessionId, event, options);
+      upsertToolCallMessage(state, sessionId, event, options, index);
       return state;
     }
 
     case 'workflow_event':
-      upsertWorkflowMessage(state, sessionId, event);
+      upsertWorkflowMessage(state, sessionId, event, index);
       return state;
 
     case 'interactive_prompt':
@@ -549,9 +579,12 @@ export function reduceSessionReplayEvents(
   events: SessionReplayEvent[],
   options: { lazyToolOutput?: boolean } = {},
 ): SessionReplayState {
-  let state = createEmptySessionReplayState();
+  // One owned state for the whole batch: copying it per event is quadratic and
+  // froze the server for seconds on long transcripts.
+  const state = createEmptySessionReplayState();
+  const index: MessageIndex = { positions: new Map(), scanned: 0 };
   for (const event of events) {
-    state = applySessionReplayEvent(sessionId, state, event, options);
+    applyEventInPlace(sessionId, state, event, options, index);
   }
   return state;
 }

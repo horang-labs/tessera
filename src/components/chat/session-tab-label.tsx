@@ -10,7 +10,10 @@ export function SessionTabLabel({ state, grouped = false }: { state: SessionTabS
   const description = t(grouped ? (state === 'current' ? 'sessionTabs.containsCurrent' : 'sessionTabs.containsOpen') : state === 'current' ? 'sessionTabs.currentDescription' : 'sessionTabs.openDescription');
   return (
     <span className="session-tab-label" data-state={state} title={description} aria-label={description}>
-      {label}
+      <span>{label}</span>
+      {/* Hidden copies of both labels reserve the wider width. */}
+      <span aria-hidden className="session-tab-label-sizer">{t('sessionTabs.current')}</span>
+      <span aria-hidden className="session-tab-label-sizer">{t('sessionTabs.open')}</span>
     </span>
   );
 }

@@ -1190,3 +1190,21 @@ body {
   color: var(--session-tab-current-fg);
   font-weight: 600;
 }
+
+/* Sidebar rows wrap titles, so a bolder weight on selection would re-wrap the
+   title the moment it is clicked. Keep the weight; colour and marker still show it. */
+.session-tab-title.sidebar-tree-title[data-session-tab-current='true'] {
+  font-weight: inherit;
+}
+
+/* Open and Current share one width so switching state never moves the title. */
+.session-tab-label {
+  display: inline-grid;
+}
+.session-tab-label > * {
+  grid-area: 1 / 1;
+}
+.session-tab-label-sizer {
+  visibility: hidden;
+  font-weight: 600;
+}

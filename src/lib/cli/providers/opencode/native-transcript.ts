@@ -103,7 +103,7 @@ export async function readOpenCodeNativeTranscript(
   warnOnPendingWal(databasePath);
 
   const SqlJs = await initSqlJs();
-  const database = new SqlJs.Database(fs.readFileSync(databasePath));
+  const database = new SqlJs.Database(await fs.promises.readFile(databasePath));
   const messages: NativeTranscriptMessage[] = [];
 
   try {

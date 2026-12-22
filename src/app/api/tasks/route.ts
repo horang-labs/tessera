@@ -8,7 +8,7 @@ import { getCachedOrScheduleBulk } from '@/lib/git/worktree-diff-stats-bulk';
 import { broadcastTaskMutation, getOriginClientIdFromRequest } from '@/lib/ws/mutation-broadcast';
 import logger from '@/lib/logger';
 import { pathExists } from '@/lib/filesystem/path-exists';
-import { getProjectViewWorktrees } from '@/lib/projects/project-view-projection';
+import { getProjectViewWorktrees, loadProjectViewBranches } from '@/lib/projects/project-view-projection';
 import { getProject, getProjectWorktree } from '@/lib/db/projects';
 
 /**
@@ -28,8 +28,9 @@ export async function GET(req: NextRequest) {
 
   try {
     const activeSessionIds = getActiveSessionIds(userId);
-    const rawTasks = getProjectViewWorktrees(projectId, activeSessionIds, { creationBranch });
-    const projectWorktree = getProjectWorktree(projectId);
+    const branches = await loadProjectViewBranches(projectId);
+    const rawTasks = getProjectViewWorktrees(projectId, activeSessionIds, { creationBranch, branches });
+    const projectWorktree = getProjectWorktree(projectId, branches);
     const projectDiffWorkDir = projectWorktree?.filesystemPath
       ?? getProject(projectId)?.decoded_path;
     const worktreePresence = await Promise.all(
