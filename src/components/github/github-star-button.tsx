@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { GitHubMarkIcon } from './github-mark-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { usePhoneViewport } from '@/hooks/use-phone-viewport';
 import { useI18n } from '@/lib/i18n';
@@ -118,9 +118,10 @@ export function GitHubStarButton() {
         title={label}
         data-testid="project-strip-github-star"
       >
-        <Star
+        {/* The GitHub mark, not a star: the strip's star button is Session favorites. */}
+        <GitHubMarkIcon
           className={didStar
-            ? 'h-5 w-5 fill-amber-400 text-amber-400'
+            ? 'h-5 w-5 text-amber-400'
             : `h-5 w-5 ${isPending ? 'animate-pulse' : ''}`}
         />
       </Button>

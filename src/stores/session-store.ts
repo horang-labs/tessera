@@ -148,6 +148,8 @@ export interface SessionState {
     workflowStatus: WorkflowStatus | null,
     projectViewId?: string,
   ) => void;
+  /** Star or unstar a Session: optimistic, rolled back if the server refuses. */
+  setSessionFavorite: (sessionId: string, favorite: boolean) => Promise<boolean>;
   syncTaskWorkflowStatus: (
     taskId: string,
     previousWorkflowStatus: NonNullable<UnifiedSession['workflowStatus']>,
@@ -231,6 +233,7 @@ function mapApiSessionToUnified(
     archived: s.archived ?? false,
     archivedAt: s.archivedAt ?? undefined,
     worktreeDeletedAt: s.worktreeDeletedAt ?? undefined,
+    favoritedAt: s.favoritedAt ?? undefined,
     sortOrder: s.sortOrder ?? 0,
     provider: s.provider,
     model: s.model ?? undefined,
@@ -1397,6 +1400,51 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       }));
       console.warn(`[session-store] updateChatWorkflowStatus rollback for session ${sessionId}`);
     });
+  },
+
+  setSessionFavorite: async (sessionId, favorite) => {
+    const applyFavoritedAt = (favoritedAt: string | undefined) => {
+      // A Worktree-linked Session lives in the Task read model, not in project.sessions.
+      useTaskStore.getState().setLinkedSessionFavorite(sessionId, favoritedAt);
+      applyStoredFavoritedAt(favoritedAt);
+    };
+    const applyStoredFavoritedAt = (favoritedAt: string | undefined) => set((state) => {
+      const update = (session: UnifiedSession) => ({ ...session, favoritedAt });
+      return {
+        projects: state.projects.map((project) => (
+          project.sessions.some((session) => session.id === sessionId)
+            ? {
+              ...project,
+              sessions: project.sessions.map((session) =>
+                session.id === sessionId ? update(session) : session
+              ),
+            }
+            : project
+        )),
+        retainedSessions: updateRetainedSession(state.retainedSessions, sessionId, update),
+      };
+    });
+
+    const previous = findStoredSession(get(), sessionId)?.favoritedAt
+      ?? useTaskStore.getState().getTaskBySessionId(sessionId)?.sessions
+        .find((session) => session.id === sessionId)?.favoritedAt;
+    applyFavoritedAt(favorite ? previous ?? new Date().toISOString() : undefined);
+
+    try {
+      const response = await fetchWithClientId(`/api/sessions/${sessionId}/favorite`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ favorite }),
+      });
+      if (!response.ok) throw new Error(`Favorite update failed with status ${response.status}`);
+      const result = await response.json() as { favoritedAt?: string | null };
+      applyFavoritedAt(result.favoritedAt ?? undefined);
+      return true;
+    } catch (error) {
+      applyFavoritedAt(previous);
+      console.warn(`[session-store] setSessionFavorite rollback for session ${sessionId}`, error);
+      return false;
+    }
   },
 
   syncTaskWorkflowStatus: (taskId, previousWorkflowStatus, nextWorkflowStatus, touchedSessionId) => {

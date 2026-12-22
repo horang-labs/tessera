@@ -1,3 +1,4 @@
+import { describeRequest, noteServerActivity } from '@/lib/event-loop-stall-log';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -138,6 +139,10 @@ export function createControlHttpHandler(options: {
         }
       });
     }
+
+    response.once('close', noteServerActivity(
+      `cli ${describeRequest(request.method, pathname.slice(CONTROL_ROUTE_PREFIX.length))}`,
+    ));
 
     const context = callerContext(request);
     try {

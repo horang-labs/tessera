@@ -11,7 +11,12 @@ import {
   type TaskPrState,
   type TaskPrStatus,
 } from '@/types/task-pr-status';
-import { createPendingWorktree, getWorktree, resolveCanonicalWorktree } from './worktrees';
+import {
+  createPendingWorktree,
+  getWorktree,
+  resolveCanonicalWorktree,
+  type WorktreeBranches,
+} from './worktrees';
 import { readPreparationStatus } from '@/lib/projects/preparation-status-policy';
 import { extractSessionKind } from './sessions';
 import {
@@ -263,7 +268,7 @@ function loadTaskSessions(
       }
     : { sql: '', params: [] };
   const rows = db.prepare(`
-    SELECT id, project_id, title, provider, provider_state, created_at, updated_at, work_dir, worktree_managed, archived, sort_order
+    SELECT id, project_id, title, provider, provider_state, created_at, updated_at, work_dir, worktree_managed, archived, favorited_at, sort_order
     FROM sessions
     WHERE ${ownership.sql}
       AND deleted = 0
@@ -273,6 +278,7 @@ function loadTaskSessions(
     work_dir?: string | null;
     worktree_managed?: number | null;
     archived?: number | null;
+    favorited_at?: string | null;
     created_at: string;
     sort_order: number;
   })[];
@@ -288,6 +294,7 @@ function loadTaskSessions(
       isRunning: activeSessionIds.has(r.id),
       archived: Boolean(r.archived),
       kind: extractSessionKind(r.provider_state),
+      favoritedAt: r.favorited_at ?? undefined,
       sortOrder: r.sort_order,
     }));
 
@@ -311,7 +318,7 @@ function loadTaskSessions(
 export function getTasksForProjectView(
   membership: ProjectViewMembership,
   activeSessionIds: Set<string> = new Set(),
-  options: { includeArchived?: boolean; creationBranch?: string } = {}
+  options: { includeArchived?: boolean; creationBranch?: string; branches?: WorktreeBranches } = {}
 ): TaskEntity[] {
   const db = getDb();
   const where = membership.kind === 'canonical-worktree'
@@ -342,7 +349,7 @@ export function getTasksForProjectView(
               projectViewMembership: {
                 kind: 'canonical-worktree',
                 worktreeId: row.public_worktree_id,
-                currentBranch: getWorktree(row.public_worktree_id)?.currentBranch
+                currentBranch: getWorktree(row.public_worktree_id, options.branches)?.currentBranch
                   ?? row.worktree_branch,
               },
             }
@@ -350,6 +357,40 @@ export function getTasksForProjectView(
       ),
     );
   });
+}
+
+/** Worktrees of the unarchived Tasks created in a Project folder. */
+export function getActiveWorktreeIdsInScope(creationScopeWorktreeId: string): string[] {
+  return (getDb().prepare(`
+    SELECT public_worktree_id AS id FROM tasks
+    WHERE creation_scope_worktree_id = ? AND archived = 0
+  `).all(creationScopeWorktreeId) as Array<{ id: string }>).map(({ id }) => id);
+}
+
+/**
+ * Project Views that show each Task: those whose folder is its creation scope
+ * (or its owner, for a non-git Project) and those rooted at its own Worktree.
+ * Membership never depends on the checked-out branch, so this stays in SQLite.
+ */
+export function getVisibleProjectIdsByTask(taskIds: readonly string[]): Map<string, string[]> {
+  const select = getDb().prepare(`
+    SELECT p.id
+    FROM tasks t
+    JOIN projects p ON p.visible = 1
+    LEFT JOIN worktrees w ON w.id = p.project_worktree_id
+    WHERE t.id = ?
+      AND CASE WHEN w.id IS NULL
+        THEN t.project_id = p.id
+        ELSE w.id IN (t.public_worktree_id, t.creation_scope_worktree_id)
+      END
+    ORDER BY p.sort_order, p.display_name
+  `);
+  const result = new Map<string, string[]>();
+  for (const taskId of new Set(taskIds)) {
+    const ids = (select.all(taskId) as Array<{ id: string }>).map(({ id }) => id);
+    if (ids.length > 0) result.set(taskId, ids);
+  }
+  return result;
 }
 
 /**

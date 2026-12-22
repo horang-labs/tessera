@@ -232,6 +232,8 @@ function ensureLatestSchema(db: DatabaseWrapper): void {
   addColumnIfMissing(db, 'sessions', 'reasoning_effort', 'TEXT');
   addColumnIfMissing(db, 'sessions', 'service_tier', 'TEXT');
   addColumnIfMissing(db, 'sessions', 'chat_workflow_status', 'TEXT');
+  // Additive and nullable, so an older build reading this database ignores it.
+  addColumnIfMissing(db, 'sessions', 'favorited_at', 'TEXT');
   addColumnIfMissing(db, 'sessions', 'worktree_id', 'TEXT');
   addColumnIfMissing(db, 'sessions', 'scope_branch', 'TEXT');
   addColumnIfMissing(db, 'projects', 'preparation_script', 'TEXT');

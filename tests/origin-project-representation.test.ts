@@ -5,6 +5,7 @@ import {
   originProjectContainsRunningSession,
 } from '@/lib/projects/origin-project-representation';
 import {
+  createProjectTaskProjectionPreloader,
   getProjectIdsMissingTaskProjection,
   loadProjectTaskProjectionsSequentially,
 } from '@/lib/tasks/project-task-projection-loading';
@@ -150,4 +151,49 @@ test('All Projects loads task projections strictly in display order', async () =
     'start:project-b', 'end:project-b',
     'start:project-c', 'end:project-c',
   ]);
+});
+
+test('All Projects preload keeps loading every Project while loading flags re-sync it', async () => {
+  const projects = [project('project-a', []), project('project-b', []), project('project-c', [])];
+  const loaded: Record<string, boolean> = {};
+  const loading: Record<string, boolean> = {};
+  const requested: string[] = [];
+  let preloader: ReturnType<typeof createProjectTaskProjectionPreloader>;
+
+  // Mirrors the sidebar effect: each loading-flag change re-runs sync.
+  preloader = createProjectTaskProjectionPreloader(async (projectId) => {
+    requested.push(projectId);
+    loading[projectId] = true;
+    preloader.sync(projects, { ...loaded }, { ...loading });
+    await Promise.resolve();
+    delete loading[projectId];
+    loaded[projectId] = true;
+    preloader.sync(projects, { ...loaded }, { ...loading });
+  });
+
+  preloader.sync(projects, loaded, loading);
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+
+  assert.deepEqual(requested, ['project-a', 'project-b', 'project-c']);
+});
+
+test('All Projects preload stops queued loads on reset and retries after it', async () => {
+  const projects = [project('project-a', []), project('project-b', [])];
+  const requested: string[] = [];
+  let release: () => void = () => {};
+  const preloader = createProjectTaskProjectionPreloader(async (projectId) => {
+    requested.push(projectId);
+    await new Promise<void>((resolve) => { release = resolve; });
+  });
+
+  preloader.sync(projects, {}, {});
+  preloader.reset();
+  release();
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  assert.deepEqual(requested, ['project-a']);
+
+  preloader.sync(projects, {}, {});
+  release();
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  assert.deepEqual(requested, ['project-a', 'project-a', 'project-b']);
 });

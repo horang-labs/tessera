@@ -1005,6 +1005,13 @@ export interface I18nMessages {
     openFolder: string;
     collapseAll: string;
     expandAll: string;
+    favorites: string;
+    addFavorite: string;
+    removeFavorite: string;
+    noFavorites: string;
+    noFavoritesHint: string;
+    favoriteUpdateFailed: string;
+    favoritesLoadFailed: string;
     expand: string;
     resizeHandle: string;
     collapse: string;

@@ -159,6 +159,59 @@ test('a meta user turn carrying only prose produces nothing', () => {
   assert.deepEqual(events, []);
 });
 
+test('only turns a person sent render as user messages', () => {
+  const events = decodeClaudeTranscript(
+    [
+      userLine('typed by me', { origin: { kind: 'human' }, promptSource: 'typed' }),
+      userLine('queued by me', { origin: { kind: 'human' }, promptSource: 'queued' }),
+      userLine(
+        '<task-notification>\n<task-id>b1o8sd74m</task-id>\n<status>completed</status>\n</task-notification>',
+        { origin: { kind: 'task-notification', producer: 'session-task' }, promptSource: 'system' },
+      ),
+      userLine('Another Claude session sent a message: <agent-message from="rust-blocks">done</agent-message>', {
+        origin: { kind: 'peer' },
+        promptSource: 'system',
+      }),
+      // The teammate relay records no origin at all.
+      userLine(
+        'Another Claude session sent a message: <teammate-message teammate_id="story-app">{"type":"idle_notification"}</teammate-message>',
+        { rowSource: 'recorded' },
+      ),
+      // Transcripts written before `origin` existed.
+      userLine([{ type: 'text', text: '<task-notification>\n<task-id>old</task-id>\n</task-notification>' }]),
+      userLine('a prompt from before origin existed'),
+    ],
+    'session-1',
+  );
+
+  assert.deepEqual(
+    events.map((event) => [event.type, (event as any).content]),
+    [
+      ['user_message', 'typed by me'],
+      ['user_message', 'queued by me'],
+      ['user_message', 'a prompt from before origin existed'],
+    ],
+  );
+});
+
+test('a non-human user turn still delivers the tool results it carries', () => {
+  const events = decodeClaudeTranscript(
+    [
+      assistantLine([{ type: 'tool_use', id: 'toolu_9', name: 'Read', input: { file_path: '/tmp/b' } }]),
+      userLine(
+        [
+          { type: 'tool_result', tool_use_id: 'toolu_9', content: 'body' },
+          { type: 'text', text: '<task-notification>done</task-notification>' },
+        ],
+        { origin: { kind: 'task-notification' } },
+      ),
+    ],
+    'session-1',
+  );
+
+  assert.deepEqual(events.map((event) => event.type), ['tool_call', 'tool_call']);
+});
+
 test('sidechain records are skipped — subagents render under their parent Task call', () => {
   const events = decodeClaudeTranscript(
     [

@@ -5,6 +5,7 @@ import { getAgentEnvironment } from '@/lib/cli/spawn-cli';
 import { requireAuthenticatedUserId } from '@/lib/auth/api-auth';
 import * as dbProjects from '@/lib/db/projects';
 import * as dbSessions from '@/lib/db/sessions';
+import { loadWorktreeBranches } from '@/lib/db/worktrees';
 import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import { hasPreparationScript } from '@/lib/projects/preparation-script-policy';
 import {
@@ -71,12 +72,19 @@ export async function GET(req: NextRequest) {
       .getVisibleProjects()
       .filter((project) => !isElectronAppRuntimeProjectPath(project.id));
 
+    // Only each Project's own branch shows here. Linked Worktrees contribute
+    // their path and recorded branch, so their checkouts are not read at all.
+    const branches = await loadWorktreeBranches(
+      projects.flatMap((project) => project.project_worktree_id ?? []),
+    );
+
     // Build project groups with sessions (per-status limit)
     const projectResults = projects.map((project) => {
       const { projectWorktree, ...result } = getProjectViewProjection(project.id, {
         limitPerStatus,
         activeSessionIds,
         creationBranch: projectBranchFilters[project.id],
+        branches,
       });
 
       const mapped = result.sessions.map((row) => ({
@@ -121,7 +129,7 @@ export async function GET(req: NextRequest) {
             diffStats: projectDiffStats,
           },
         }),
-        creationBranches: getProjectViewCreationBranches(project.id),
+        creationBranches: getProjectViewCreationBranches(project.id, branches),
         isCurrent: shouldRegisterCurrentProject && project.id === currentProjectId,
         // Without one there is nothing to prepare, and no surface should offer
         // it — either stage having something to run counts.
