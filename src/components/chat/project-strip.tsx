@@ -17,6 +17,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/notifications/notification-bell';
+import { SessionFavoritesButton } from './session-favorites-button';
 import SettingsButton from '@/components/settings/settings-button';
 import { useElectronPlatform } from '@/hooks/use-electron-platform';
 import { useI18n } from '@/lib/i18n';
@@ -265,6 +266,7 @@ export function ProjectStrip({
         <div className="w-6 border-t border-(--divider)" />
         <GitHubStarButton />
         <NotificationBell direction="right" />
+        <SessionFavoritesButton />
         <Tooltip content={t('skill.dashboardTitle')} delay={300}>
           <Button
             {...telemetryClickAttributes('sidebar.skills.open', 'sidebar')}

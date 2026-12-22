@@ -107,6 +107,8 @@ export interface TaskSession {
   unreadCount?: number;
   /** Fixed execution surface inherited from the linked session. */
   kind?: 'chat' | 'terminal';
+  /** When the user starred this Session; undefined when it is not a favorite. */
+  favoritedAt?: string;
   /**
    * Display order within the task. Starts out as creation order (a new session
    * is inserted at 0 and pushes the rest down) and survives manual drag-reorder.

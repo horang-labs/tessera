@@ -18,6 +18,7 @@ function toTaskSession(session: UnifiedSession): TaskSession {
     isRunning: session.isRunning,
     unreadCount: session.unreadCount,
     kind: session.kind,
+    favoritedAt: session.favoritedAt,
     sortOrder: session.sortOrder,
   };
 }

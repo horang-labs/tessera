@@ -263,7 +263,7 @@ function loadTaskSessions(
       }
     : { sql: '', params: [] };
   const rows = db.prepare(`
-    SELECT id, project_id, title, provider, provider_state, created_at, updated_at, work_dir, worktree_managed, archived, sort_order
+    SELECT id, project_id, title, provider, provider_state, created_at, updated_at, work_dir, worktree_managed, archived, favorited_at, sort_order
     FROM sessions
     WHERE ${ownership.sql}
       AND deleted = 0
@@ -273,6 +273,7 @@ function loadTaskSessions(
     work_dir?: string | null;
     worktree_managed?: number | null;
     archived?: number | null;
+    favorited_at?: string | null;
     created_at: string;
     sort_order: number;
   })[];
@@ -288,6 +289,7 @@ function loadTaskSessions(
       isRunning: activeSessionIds.has(r.id),
       archived: Boolean(r.archived),
       kind: extractSessionKind(r.provider_state),
+      favoritedAt: r.favorited_at ?? undefined,
       sortOrder: r.sort_order,
     }));
 
