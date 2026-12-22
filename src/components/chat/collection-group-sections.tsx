@@ -19,6 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Star,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
@@ -66,6 +67,12 @@ import {
   WorkflowMessageSquareIcon,
 } from './work-item-primitives';
 import { CollectionMoveSubmenu } from './collection-move-submenu';
+import {
+  FILLED_STAR_PROPS,
+  SESSION_FAVORITE_COLOR_CLASS,
+  SessionFavoriteMark,
+  toggleSessionFavorite,
+} from './session-favorite-controls';
 import { DiffStatsBadge } from './diff-stats-badge';
 import { TaskPreparationBadge } from '@/components/task/task-preparation-view';
 import { ProviderLogoMark } from './provider-brand';
@@ -274,6 +281,7 @@ export function CollectionHeaderMenu({
 export function CollectionContextMenu({
   menu,
   projectViewId,
+  favoriteSessionId,
   collections,
   onClose,
   onRename,
@@ -288,6 +296,8 @@ export function CollectionContextMenu({
 }: {
   menu: ContextMenuState;
   projectViewId: string;
+  /** Session the Favorite item toggles; omitted where the row has no single Session. */
+  favoriteSessionId?: string;
   collections?: Collection[];
   onClose: () => void;
   onRename?: () => void;
@@ -304,6 +314,9 @@ export function CollectionContextMenu({
   const { t } = useI18n();
   const fallbackCollections = useCollectionStore((state) => state.collections);
   const menuCollections = collections ?? fallbackCollections;
+  // The star is a property of the Session itself, whichever Project view shows it.
+  const favoriteSession = useProjectViewSession(favoriteSessionId);
+  const isFavorite = Boolean(favoriteSession?.favoritedAt);
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: menu.y, left: menu.x });
 
@@ -459,6 +472,27 @@ export function CollectionContextMenu({
           </>
         )}
 
+        {favoriteSessionId && (
+          <button
+            {...telemetryClickAttributes('task.favorite_toggle', 'workspace_list')}
+            className={menuItemClass}
+            onClick={() => {
+              onClose();
+              void toggleSessionFavorite(favoriteSessionId, !isFavorite, t('sidebar.favoriteUpdateFailed'));
+            }}
+            data-testid="ctx-toggle-favorite"
+          >
+            <Star
+              {...(isFavorite ? FILLED_STAR_PROPS : {})}
+              className={cn(
+                'h-3.5 w-3.5 shrink-0',
+                isFavorite ? SESSION_FAVORITE_COLOR_CLASS : 'text-(--text-muted)',
+              )}
+            />
+            <span>{isFavorite ? t('sidebar.removeFavorite') : t('sidebar.addFavorite')}</span>
+          </button>
+        )}
+
         {onGenerateTitle && (
           <button
             {...telemetryClickAttributes('task.generate_title', 'workspace_list')}
@@ -589,6 +623,7 @@ function SubSessionRow({
   });
   const hasCanonicalUnread = useProjectViewSessionUnread(sess.id);
   const hasUnread = !isActive && hasCanonicalUnread;
+  const isFavorite = Boolean(liveSession?.favoritedAt ?? sess.favoritedAt);
   const asUnifiedSession = useCallback(
     () => toLinkedWorktreeSession(task, sess, liveSession),
     [liveSession, sess, task],
@@ -751,6 +786,12 @@ function SubSessionRow({
       )}
 
       {!isRenaming && <SessionTabLabel state={tabState} />}
+
+      {!isRenaming && isFavorite && (
+        <span className={cn('flex shrink-0 items-center px-0.5', SIDEBAR_TREE_FIRST_LINE_BOX)}>
+          <SessionFavoriteMark testId={`collection-subsession-favorite-mark-${sess.id}`} />
+        </span>
+      )}
 
       {!isRenaming && (
         // Row actions.
@@ -948,6 +989,15 @@ export function TaskItemRow({
   const resolvedTaskSessionsById = new Map(
     resolvedTaskSessions.map((session) => [session.id, session]),
   );
+  // Only a composite row stands for a single Session, so only it carries a star;
+  // an expanded Worktree header leaves favorites to its Session rows.
+  const canFavorite = density === 'composite' && Boolean(primarySessionId) && !isPending;
+  const isFavorite = canFavorite && primarySessionId
+    ? Boolean(
+      resolvedTaskSessionsById.get(primarySessionId)?.favoritedAt
+        ?? task.sessions[0]?.favoritedAt,
+    )
+    : false;
   const hasVisibleRuntimeSession = taskSessionIds.some((id) => {
     const snapshot = task.sessions.find((session) => session.id === id);
     const session = resolvedTaskSessionsById.get(id) ?? snapshot;
@@ -1284,6 +1334,9 @@ export function TaskItemRow({
               isHovered ? 'opacity-0' : 'opacity-100',
             )}
           >
+            {isFavorite && (
+              <SessionFavoriteMark testId={`collection-task-favorite-mark-${task.id}`} />
+            )}
             <DiffStatsBadge stats={task.diffStats} className="max-sm:hidden" />
             {showProviderIcons && renderWorktreeMark(false)}
           </span>
@@ -1515,6 +1568,7 @@ export function ChatItemRow({
   const showTrailingBubble = showProviderIcons;
   const hasCanonicalUnread = useProjectViewSessionUnread(session.id);
   const hasUnread = !isActive && hasCanonicalUnread;
+  const isFavorite = Boolean(liveSession ? liveSession.favoritedAt : session.favoritedAt);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const {
     isConfirmingArchive,
@@ -1679,7 +1733,7 @@ export function ChatItemRow({
 
         {/* Desktop retains the worktree diff. When a provider logo occupies the
             leading slot, keep chat identity on the trailing edge as well. */}
-        {!isRenaming && (showTrailingDiff || showTrailingBubble) && (
+        {!isRenaming && (showTrailingDiff || showTrailingBubble || isFavorite) && (
           <span
             className={cn(
               'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
@@ -1688,6 +1742,9 @@ export function ChatItemRow({
               isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
             )}
           >
+            {isFavorite && (
+              <SessionFavoriteMark testId={`collection-chat-favorite-mark-${session.id}`} />
+            )}
             <DiffStatsBadge stats={session.diffStats} className="max-sm:hidden" />
             {showTrailingBubble && (
               workflowColor && workflowIconFill ? (

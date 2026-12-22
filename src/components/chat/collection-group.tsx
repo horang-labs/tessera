@@ -317,6 +317,13 @@ export const CollectionGroup = memo(function CollectionGroup({
   const contextMenuTask = contextMenu?.type === 'task' && !contextMenu.isSubSession
     ? taskById.get(contextMenu.targetId)
     : undefined;
+  // The Session a menu stars: the row's own Session, or a Worktree row's only
+  // Session. A multi-Session Worktree header has no single Session to star.
+  const contextMenuFavoriteSessionId = contextMenu?.type === 'chat'
+    ? contextMenu.targetId
+    : contextMenuTask?.sessions.length === 1
+      ? contextMenuTask.sessions[0]?.id
+      : undefined;
   const projectHasPreparationScript = useProjectHasPreparationScript(contextMenuTask?.projectId);
   const { requestPreparation, preparationConfirmDialog } = useWorktreePreparation();
 
@@ -734,6 +741,7 @@ export const CollectionGroup = memo(function CollectionGroup({
         <CollectionContextMenu
           menu={contextMenu}
           projectViewId={projectId}
+          favoriteSessionId={contextMenuFavoriteSessionId}
           collections={contextMenuCollections}
           onClose={closeContextMenu}
           onRename={handleContextMenuRename}

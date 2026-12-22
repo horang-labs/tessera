@@ -3,22 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle, AlertTriangle, Inbox } from 'lucide-react';
-import { toast, useNotificationStore } from '@/stores/notification-store';
-import { useTabStore } from '@/stores/tab-store';
-import { useBoardStore } from '@/stores/board-store';
-import { useSettingsStore } from '@/stores/settings-store';
+import { useNotificationStore } from '@/stores/notification-store';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
-import { activateSessionPanel } from '@/lib/session/focus-session-panel';
-import { getRenderedViewMode } from '@/lib/viewport/rendered-view-mode';
-import { switchToSessionProject } from '@/lib/session/switch-session-project';
-import { useSessionNavigation } from '@/hooks/use-session-navigation';
+import { useOpenSessionAnywhere } from '@/hooks/use-open-session-anywhere';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
 import {
   resolveAnchoredAlignedLeft,
   resolveAnchoredSideLeft,
 } from '@/lib/ui/anchored-viewport';
-import { getSessionOriginProjectId } from '@/lib/projects/origin-project-representation';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
 import { useProjectViewSessions } from '@/hooks/use-project-view-workspace-state';
 
@@ -70,7 +63,7 @@ function NotificationCenterContent({
     notifications.map((notification) => notification.sessionId),
   );
   const sessionsById = new Map(sessions.map((session) => [session.id, session]));
-  const { materializeSession, viewSession } = useSessionNavigation();
+  const openSessionAnywhere = useOpenSessionAnywhere();
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -96,45 +89,7 @@ function NotificationCenterContent({
   const handleNotificationClick = async (notificationId: string, sessionId: string) => {
     projectViewWorkspaceState.markSessionRead(sessionId);
     markAsRead(notificationId);
-
-    const session = await materializeSession(sessionId);
-    if (!session) {
-      toast.error(t('errors.sessionNotFound'));
-      onClose();
-      return;
-    }
-
-    // Notified session may live in another project — bring that project into scope first,
-    // otherwise it opens in a tab belonging to the project currently on screen.
-    if (!switchToSessionProject(getSessionOriginProjectId(session))) {
-      onClose();
-      return;
-    }
-
-    // Kanban peek mode: open the session in the board peek panel instead of a tab
-    const boardStore = useBoardStore.getState();
-    const peekMode = useSettingsStore.getState().settings.kanbanSessionOpenMode === 'peek';
-    // The rendered mode, not the stored one: a phone shows the list, so a peek
-    // opened here would have nothing rendering it and the tap would do nothing.
-    if (getRenderedViewMode() === 'board' && peekMode) {
-      boardStore.openSessionPeek(sessionId);
-      onClose();
-      return;
-    }
-
-    // Tab-aware session focus: use findSessionLocation (same as sidebar click handler)
-    const tabStore = useTabStore.getState();
-    const location = tabStore.findSessionLocation(sessionId);
-
-    if (location) {
-      // Session already open — switch to correct tab and focus panel
-      activateSessionPanel(sessionId, { location });
-    } else {
-      // Session not in any tab/panel — open it without changing the project filter.
-      tabStore.openPreview(sessionId);
-      void viewSession(session);
-    }
-
+    await openSessionAnywhere(sessionId);
     onClose();
   };
 
