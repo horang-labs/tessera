@@ -1,6 +1,6 @@
 ---
 name: tessera-cli
-description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, stop a live runtime, or show a workspace video to the user who asked to watch it.
+description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, stop a live runtime, show a workspace video to the user who asked to watch it, or push a phone notification when the user asked to be told once work is finished.
 ---
 
 # Tessera CLI
@@ -22,6 +22,16 @@ Use structured `data` and `error` objects instead of scraping human-readable out
 ## Open a video for the user
 
 When a user request contains a Tessera video surface ID, find the requested MP4 first. Ask which file they meant if ambiguous. Use `"$TESSERA_CLI_COMMAND" session open-video "<surface-id-from-request>" "relative/path.mp4" --json` with a path relative to the session workspace. The phone that submitted the PTY prompt receives the player. On INPUT_NOT_ACCEPTED ask the user to reopen the panel and repeat the request. For a desktop request without a video surface ID use the usual desktop player.
+
+## Notify the user's phone
+
+Send a phone notification only when the user asked to be notified, for example "tell me when it's done". Send it once, as the last step after the work and its verification are finished, or when that work cannot continue without the user:
+
+```sh
+"$TESSERA_CLI_COMMAND" notify "Build finished: 2 of 40 tests fail" --json
+```
+
+Write one line of at most 300 characters in the user's language and lead with the outcome. Tessera adds the Session title and a link. The text passes through Telegram, so leave out code, logs, file contents, and credentials. On `NOTIFICATION_NOT_CONFIGURED`, tell the user to connect Telegram in Tessera Settings > General. On `NOTIFICATION_FAILED`, report it in your answer instead of repeating the command.
 
 ## Select resources safely
 

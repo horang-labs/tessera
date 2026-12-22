@@ -1,3 +1,4 @@
+import { MAX_NOTIFICATION_LENGTH } from '@/lib/notifications/telegram';
 import type { SessionSummary } from '../session/session-summary';
 import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import {
@@ -40,6 +41,8 @@ export type ControlErrorCode =
   | 'PROVIDER_NOT_SUPPORTED'
   | 'INITIAL_PROMPT_TOO_LARGE'
   | 'INPUT_NOT_ACCEPTED'
+  | 'NOTIFICATION_FAILED'
+  | 'NOTIFICATION_NOT_CONFIGURED'
   | 'SESSION_NOT_FOUND'
   | 'SESSION_ARCHIVE_CONFLICT'
   | 'SESSION_DELETE_CONFLICT'
@@ -379,11 +382,16 @@ export interface ControlStatusDto {
   callerContext: Omit<ControlCallerContext, 'agentEnvironment'> | null;
 }
 
+export interface ControlSessionNotifier {
+  notify(sessionId: string, message: string): Promise<void>;
+}
+
 export type SessionProgressPatch = Partial<Pick<SessionSummary, 'title' | 'purpose' | 'progress' | 'stage' | 'remaining'>>;
 type SessionProgress = { sessionId: string; title: string; titlePinned: boolean; card: SessionSummary | null };
 
 export interface ControlService {
   sessionProgress(context: ControlCallerContext, fields?: Record<string, unknown>): Promise<SessionProgress>;
+  notify(message: unknown, context: ControlCallerContext): Promise<{ sessionId: string; sent: true }>;
   status(context: ControlCallerContext): Promise<ControlStatusDto>;
   listProjects(context: ControlCallerContext): Promise<{ projects: PublicProjectDto[] }>;
   showProject(projectId: string, context: ControlCallerContext): Promise<PublicProjectDto>;
@@ -516,6 +524,7 @@ export function createControlService(options: {
   sessionCatalog?: ControlSessionCatalog;
   sessionOpener?: ControlSessionOpener;
   sessionRenamer?: ControlSessionRenamer;
+  sessionNotifier?: ControlSessionNotifier;
   sessionProgress?: (id: string, patch?: SessionProgressPatch) => Promise<SessionProgress>;
 }): ControlService {
   const {
@@ -811,6 +820,21 @@ export function createControlService(options: {
         );
       }
       return { sessionId, opened: true, openedClients: outcome.openedClients };
+    },
+
+    async notify(message, context) {
+      if (!context.sessionId) throw new ControlOperationError('CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400);
+      if (!options.sessionNotifier) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Phone notifications are unavailable.', 503);
+      const trimmed = typeof message === 'string' ? message.trim() : '';
+      if (!trimmed || Array.from(trimmed).length > MAX_NOTIFICATION_LENGTH || /\p{Cc}/u.test(trimmed)) {
+        throw new ControlOperationError(
+          'INVALID_USAGE',
+          `A notification must be a single line of 1-${MAX_NOTIFICATION_LENGTH} characters.`,
+          400,
+        );
+      }
+      await options.sessionNotifier.notify(context.sessionId, trimmed);
+      return { sessionId: context.sessionId, sent: true };
     },
 
     async sessionProgress(context, fields) {

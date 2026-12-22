@@ -170,6 +170,22 @@ export interface I18nMessages {
     summary_running: string;
     summary_empty: string;
     aiTitleRefinementDesc: string;
+    telegram: {
+      title: string;
+      description: string;
+      tokenLabel: string;
+      tokenHelp: string;
+      connect: string;
+      connected: string;
+      test: string;
+      testMessage: string;
+      testSent: string;
+      disconnect: string;
+      startRequired: string;
+      openBot: string;
+      invalidToken: string;
+      failed: string;
+    };
     translate: {
       title: string;
       enabled: string;

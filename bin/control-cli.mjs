@@ -25,6 +25,7 @@ export function isControlInvocation(argv) {
   }
   const args = withoutDescriptorSelector(argv);
   return args[0] === 'status'
+    || args[0] === 'notify'
     || args[0] === 'project'
     || args[0] === 'collection'
     || args[0] === 'worktree'
@@ -144,6 +145,8 @@ export async function runControlCli(options) {
 export function controlUsage() {
   return `Control commands:
   tessera status [--json]
+  tessera notify <message> [--json]
+    Push one line (up to 300 characters) from the current Session to the user's phone.
   tessera project list [--json]
   tessera project show <project-id> [--json]
   tessera worktree list (--current | --project <project-id>) [--json]
@@ -235,6 +238,19 @@ function parseControlInvocation(argv, env) {
       descriptorPath,
       kind: 'status',
       requestPath: '/__tessera/control/v1/status',
+    };
+  }
+
+  if (commandArgs[0] === 'notify') {
+    const words = commandArgs[1] === '--' ? commandArgs.slice(2) : commandArgs.slice(1);
+    if (words.length !== 1 || !words[0].trim() || (commandArgs[1] !== '--' && words[0].startsWith('-'))) {
+      throw new Error('Notify requires exactly one quoted message.');
+    }
+    return {
+      descriptorPath,
+      kind: 'notify',
+      requestPath: '/__tessera/control/v1/current-session/notify',
+      requestBody: { message: words[0] },
     };
   }
 
@@ -1342,6 +1358,10 @@ function validateSuccessData(kind, data) {
     }
     return { worktreeId: data.worktreeId, collectionId: data.collectionId };
   }
+  if (kind === 'notify') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || data.sent !== true) return INVALID_SUCCESS_DATA;
+    return { sessionId: data.sessionId, sent: true };
+  }
   if (kind === 'session-progress') {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId) || typeof data.title !== 'string' ||
         typeof data.titlePinned !== 'boolean') return INVALID_SUCCESS_DATA;
@@ -1598,6 +1618,10 @@ function writeHumanSuccess(kind, data) {
   }
   if (kind === 'session-open') {
     process.stdout.write(`Opened Session ${data.sessionId}\n`);
+    return;
+  }
+  if (kind === 'notify') {
+    process.stdout.write('Notification sent to the user\'s phone.\n');
     return;
   }
   if (kind === 'session-progress') {
