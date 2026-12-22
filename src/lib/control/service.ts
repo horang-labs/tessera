@@ -106,7 +106,7 @@ export interface ControlWorktreeRecord {
 }
 
 export interface ControlWorktreeSource {
-  list(projectId: string): ControlWorktreeRecord[];
+  list(projectId: string): ControlWorktreeRecord[] | Promise<ControlWorktreeRecord[]>;
   get(worktreeId: string): ControlWorktreeRecord | undefined;
 }
 
@@ -576,7 +576,7 @@ export function createControlService(options: {
         );
       }
       return {
-        worktrees: worktrees.list(projectId).map((worktree) => (
+        worktrees: (await worktrees.list(projectId)).map((worktree) => (
           toPublicWorktree(worktree, context)
         )),
       };

@@ -52,10 +52,7 @@ import {
   buildProjectViewRecentWorkItems,
   buildRecentWorkItems,
 } from '@/lib/chat/recent-work';
-import {
-  getProjectIdsMissingTaskProjection,
-  loadProjectTaskProjectionsSequentially,
-} from '@/lib/tasks/project-task-projection-loading';
+import { createProjectTaskProjectionPreloader } from '@/lib/tasks/project-task-projection-loading';
 import { getSessionSelectionId } from '@/lib/constants/special-sessions';
 import { cn } from '@/lib/utils';
 import { SEGMENTED_CONTROL_SELECTED } from '@/components/ui/segmented-control';
@@ -355,7 +352,9 @@ export function Sidebar() {
   );
   const loadedTaskProjects = useTaskStore((state) => state.loadedProjects);
   const loadingTaskProjects = useTaskStore((state) => state.loadingProjectIds);
-  const allProjectsTaskLoadAttemptsRef = useRef(new Set<string>());
+  const [allProjectsTaskPreloader] = useState(() => createProjectTaskProjectionPreloader(
+    (projectId) => useTaskStore.getState().loadTasks(projectId, { setCurrent: false }),
+  ));
 
   // Load collections and tasks on mount / when selectedProject changes
   useEffect(() => {
@@ -371,26 +370,15 @@ export function Sidebar() {
 
   useEffect(() => {
     if (selectedProjectDir !== ALL_PROJECTS_SENTINEL) {
-      allProjectsTaskLoadAttemptsRef.current.clear();
+      allProjectsTaskPreloader.reset();
       return;
     }
-    const projectIds = getProjectIdsMissingTaskProjection(
-      projects,
-      loadedTaskProjects,
-      loadingTaskProjects,
-      allProjectsTaskLoadAttemptsRef.current,
-    );
-    for (const projectId of projectIds) {
-      allProjectsTaskLoadAttemptsRef.current.add(projectId);
-    }
-    let active = true;
-    void loadProjectTaskProjectionsSequentially(
-      projectIds,
-      (projectId) => useTaskStore.getState().loadTasks(projectId, { setCurrent: false }),
-      () => active,
-    );
-    return () => { active = false; };
-  }, [loadedTaskProjects, loadingTaskProjects, projects, selectedProjectDir]);
+    // No cleanup here: every load changes the loading flags and re-runs this
+    // effect, and cancelling then would strand the rest of the queue.
+    allProjectsTaskPreloader.sync(projects, loadedTaskProjects, loadingTaskProjects);
+  }, [allProjectsTaskPreloader, loadedTaskProjects, loadingTaskProjects, projects, selectedProjectDir]);
+
+  useEffect(() => () => allProjectsTaskPreloader.reset(), [allProjectsTaskPreloader]);
 
   // Collection DnD (item moves between collections + group reorder)
   const {

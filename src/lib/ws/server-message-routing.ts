@@ -5,6 +5,7 @@ import { getAgentEnvironment } from '../cli/spawn-cli';
 import { processManager } from '../cli/process-manager';
 import * as dbSessions from '../db/sessions';
 import logger from '../logger';
+import { noteServerActivity } from '../event-loop-stall-log';
 import { refreshSessionDiffStateSoon } from '../git/session-diff-refresh';
 import { bindTerminalSender } from '../terminal/shared-terminal-manager';
 import { isPreparationTerminalId } from '../projects/preparation-terminal-id';
@@ -83,6 +84,7 @@ export function logReceivedClientTransportMessage(
   userId: string,
   message: ClientMessage,
 ): void {
+  noteServerActivity(`ws ${message.type}`)();
   logger.debug({
     userId,
     type: message.type,
