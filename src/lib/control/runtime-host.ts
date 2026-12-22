@@ -16,6 +16,7 @@ import { accessSessionProgress } from './session-progress';
 import { createControlService } from './service';
 import { createTerminalControlSessionController } from './session-controller';
 import { createDatabaseControlSessionMutator } from './session-mutator';
+import { createTelegramControlSessionNotifier } from './session-notifier';
 import { createTerminalControlSessionObserver } from './session-observer';
 import { createWebSocketControlSessionOpener } from './session-opener';
 import { createDatabaseControlSessionRenamer } from './session-renamer';
@@ -113,6 +114,7 @@ export async function startControlRuntimeHost(
         sessionOpener: createWebSocketControlSessionOpener({
           resolveUserId: requireUserId,
         }),
+        sessionNotifier: createTelegramControlSessionNotifier({ resolveUserId: requireUserId }),
         sessionProgress: async (id, patch) => accessSessionProgress(id, await requireUserId(), patch),
         sessionRenamer: createDatabaseControlSessionRenamer({
           resolveUserId: requireUserId,

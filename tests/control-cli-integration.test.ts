@@ -56,6 +56,31 @@ test('session progress uses the injected caller and round trips a partial update
   }
 });
 
+test('notify sends one line from the calling Session and rejects malformed messages', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-notify-'));
+  const runtime = await startRuntime(root, 'notify', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
+  const invoke = (args: string[], id = 'caller') => runCli(
+    ['notify', ...args, '--json', '--control-descriptor', runtime.descriptor.path],
+    { TESSERA_SESSION_ID: id },
+  );
+  try {
+    const sent = await invoke(['빌드 끝, 테스트 2개 실패']);
+    assert.equal(sent.code, 0, sent.stdout);
+    assert.deepEqual(JSON.parse(sent.stdout).data, { sessionId: 'caller', sent: true });
+    assert.deepEqual(runtime.sessionControls, [
+      { sessionId: 'caller', kind: 'notify', value: '빌드 끝, 테스트 2개 실패' },
+    ]);
+    assert.equal((await invoke(['two', 'words'])).code, 2);
+    assert.equal(JSON.parse((await invoke(['a\nb'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['x'.repeat(301)])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['done'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(runtime.sessionControls.length, 1);
+  } finally {
+    await runtime.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the CLI stays pinned to one of two distinguishable runtimes and their Projects', async () => {
   const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-cli-'));
   const runtimeOne = await startRuntime(testRoot, 'one', {
@@ -964,6 +989,11 @@ async function startRuntime(
     runtimeDirectory: path.join(testRoot, label),
   });
   const serviceOptions = {
+    sessionNotifier: {
+      notify: async (sessionId: string, message: string) => {
+        sessionControls.push({ sessionId, kind: 'notify', value: message });
+      },
+    },
     sessionProgress: async (sessionId: string, fields?: import('../src/lib/control/service').SessionProgressPatch) => ({
       sessionId, title: 'Pinned', titlePinned: true, card: {
         purpose: '', progress: '', stage: '', remaining: '', ...fields,

@@ -36,6 +36,7 @@ export type ControlTelemetryOperation =
   | 'session_show'
   | 'session_search'
   | 'session_open'
+  | 'notify'
   | 'session_progress_get'
   | 'session_progress_update'
   | 'session_rename'
@@ -174,6 +175,14 @@ export function createControlHttpHandler(options: {
           requireMethod(request, 'POST');
           writeSuccess(response, await service.sessionProgress(context, await readJsonObject(request)));
         }
+        return true;
+      }
+
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/notify`) {
+        requireMethod(request, 'POST');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['message'], 'Notify');
+        writeSuccess(response, await service.notify(body.message, context));
         return true;
       }
 
@@ -462,6 +471,7 @@ export function classifyControlTelemetryOperation(
     if (method === 'POST') return 'session_progress_update';
     return null;
   }
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/notify` && method === 'POST') return 'notify';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/status` && method === 'GET') return 'status';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/projects` && method === 'GET') return 'project_list';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/worktrees`) {
