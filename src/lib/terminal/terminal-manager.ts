@@ -340,6 +340,8 @@ export interface TerminalManagerOptions {
     terminalId: string;
     userId: string;
     running: boolean;
+    /** Set when the process died without a close request or a normal quit. */
+    unexpectedExit?: true;
   }) => void;
   /** Broadcast a PTY-only state inferred from terminal lifecycle input. */
   onSessionStateChange?: (state: {
@@ -358,6 +360,19 @@ export interface TerminalManagerOptions {
     terminalId: string;
     userId: string;
   }) => void;
+}
+
+/**
+ * A WSL outage kills every PTY while this server keeps running. Those exits
+ * carry a failure code (135/SIGBUS and 1 were observed), unlike a user quitting
+ * the CLI (0, or 130 for Ctrl+C) or Tessera closing the terminal itself.
+ */
+function isUnexpectedRuntimeExit(
+  closing: boolean,
+  event: { exitCode: number; signal?: number },
+): boolean {
+  if (closing || event.exitCode === 130 || event.signal === 2) return false;
+  return event.exitCode !== 0 || Boolean(event.signal);
 }
 
 function normalizeTerminalDimension(value: number | undefined, fallback: number, max: number): number {
@@ -1931,6 +1946,13 @@ export class TerminalManager {
   ): void {
     if (runtime.ended) return;
     const isCurrent = this.terminals.get(key) === runtime;
+    const unexpectedExit = isUnexpectedRuntimeExit(runtime.closing === true, event);
+    if (unexpectedExit) {
+      logger.warn(
+        { sessionId: runtime.sessionId, terminalId: runtime.terminalId, ...event },
+        'Terminal process exited unexpectedly',
+      );
+    }
     if (runtime.closeWatchdog) {
       clearTimeout(runtime.closeWatchdog);
       runtime.closeWatchdog = undefined;
@@ -1963,6 +1985,7 @@ export class TerminalManager {
           terminalId: runtime.terminalId,
           userId: runtime.userId,
           running: false,
+          ...(unexpectedExit ? { unexpectedExit } : {}),
         });
       }
     }
