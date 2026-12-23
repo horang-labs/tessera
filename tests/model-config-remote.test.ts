@@ -205,6 +205,21 @@ test('the Worker is never contacted when runtime telemetry is disabled', async (
   assert.equal(calls.length, 0);
 });
 
+test('the Settings refresh works with telemetry disabled and sends nothing identifying', async () => {
+  __resetRemoteModelConfigForTests();
+  const { fn, calls } = mockFetch(jsonResponse(validDoc, '"mc-2"'));
+  const result = await refreshRemoteModelConfig('manual', { fetchImpl: fn, hostInfo: { ...HOST, telemetryDisabledByEnv: true } });
+  assert.deepEqual(result, { changed: true, ok: true });
+  assert.equal(getClaudeModelOptions()[0].value, 'claude-fable-5');
+  assert.deepEqual(Object.keys(calls[0].init.headers as object).sort(), ['Accept', 'User-Agent', 'X-Tessera-Event']);
+
+  const failed = await refreshRemoteModelConfig('manual', {
+    fetchImpl: mockFetch(new Response('', { status: 503 })).fn, hostInfo: HOST,
+  });
+  assert.deepEqual(failed, { changed: false, ok: false });
+  assert.equal(getClaudeModelOptions().length, 1, 'a failed refresh keeps the list');
+});
+
 test('a 304 keeps the current list and reports not-changed', async () => {
   __resetRemoteModelConfigForTests();
   await refreshRemoteModelConfig('launch', { fetchImpl: mockFetch(jsonResponse(validDoc, '"mc-2"')).fn, hostInfo: HOST });

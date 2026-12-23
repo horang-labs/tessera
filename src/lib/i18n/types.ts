@@ -360,6 +360,9 @@ export interface I18nMessages {
       loadingOptions: string;
       providerDefaultsTitle: string;
       providerDefaultsHint: string;
+      refresh: string;
+      refreshDone: string;
+      refreshFailed: string;
       providerDefault: string;
       optionsUnavailable: string;
       unavailableOption: string;

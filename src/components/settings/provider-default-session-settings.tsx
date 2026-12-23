@@ -1,7 +1,13 @@
 'use client';
 
+import { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { getProviderBrand } from '@/components/chat/provider-brand';
-import { useProviderSessionOptions } from '@/hooks/use-provider-session-options';
+import { Button } from '@/components/ui/button';
+import {
+  invalidateProviderSessionOptionsClientCache,
+  useProviderSessionOptions,
+} from '@/hooks/use-provider-session-options';
 import { useI18n } from '@/lib/i18n';
 import {
   buildProviderSessionDefaultsUpdate,
@@ -10,6 +16,7 @@ import {
   resolveProviderReasoningEffort,
 } from '@/lib/settings/provider-defaults';
 import { settingsTelemetryClickAttributes } from '@/lib/telemetry/ui-click';
+import { cn } from '@/lib/utils';
 import { useSettingsStore } from '@/stores/settings-store';
 
 const PROVIDER_IDS = ['claude-code', 'codex', 'opencode'] as const;
@@ -118,11 +125,48 @@ function ProviderDefaultSessionEditor({ providerId }: { providerId: typeof PROVI
 
 export default function ProviderDefaultSessionSettings() {
   const { t } = useI18n();
+  const [refreshState, setRefreshState] = useState<'idle' | 'refreshing' | 'done' | 'failed'>('idle');
+
+  const refreshModels = async () => {
+    setRefreshState('refreshing');
+    const ok = await fetch('/api/providers/session-options/refresh', { method: 'POST' })
+      .then((response) => response.ok, () => false);
+    invalidateProviderSessionOptionsClientCache();
+    setRefreshState(ok ? 'done' : 'failed');
+  };
 
   return (
     <div>
-      <h3 className="font-medium text-(--text-primary)">{t('settings.model.providerDefaultsTitle')}</h3>
-      <p className="mt-1 text-xs leading-5 text-(--text-muted)">{t('settings.model.providerDefaultsHint')}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-medium text-(--text-primary)">{t('settings.model.providerDefaultsTitle')}</h3>
+          <p className="mt-1 text-xs leading-5 text-(--text-muted)">{t('settings.model.providerDefaultsHint')}</p>
+        </div>
+        <Button
+          {...settingsTelemetryClickAttributes('settings.models.refresh')}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void refreshModels()}
+          disabled={refreshState === 'refreshing'}
+          className="shrink-0"
+          data-testid="refresh-models"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', refreshState === 'refreshing' && 'animate-spin')} />
+          {t('settings.model.refresh')}
+        </Button>
+      </div>
+      <p
+        role="status"
+        className={cn(
+          'text-xs',
+          refreshState === 'failed' ? 'text-(--status-error-text)' : 'text-(--text-muted)',
+          (refreshState === 'done' || refreshState === 'failed') && 'mt-2',
+        )}
+      >
+        {refreshState === 'done' ? t('settings.model.refreshDone') : null}
+        {refreshState === 'failed' ? t('settings.model.refreshFailed') : null}
+      </p>
       <div className="mt-4 space-y-3">
         {PROVIDER_IDS.map((providerId) => <ProviderDefaultSessionEditor key={providerId} providerId={providerId} />)}
       </div>
