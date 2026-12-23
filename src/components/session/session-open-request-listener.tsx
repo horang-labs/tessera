@@ -5,7 +5,9 @@ import { useSessionNavigation } from '@/hooks/use-session-navigation';
 import { useI18n } from '@/lib/i18n';
 import { openSessionSurface } from '@/lib/session/open-session-surface';
 import { getElectronPlatform } from '@/lib/workspace-tabs/file-path-actions';
+import { handleWorkspaceFileRequest } from '@/lib/workspace-tabs/workspace-file-request-handler';
 import { wsClient } from '@/lib/ws/client';
+import type { WorkspaceFileRequestOutcome } from '@/lib/ws/message-types';
 import { useBoardStore } from '@/stores/board-store';
 import { toast } from '@/stores/notification-store';
 
@@ -56,6 +58,35 @@ export function SessionOpenRequestListener() {
         opened = await showSession(message.sessionId);
       } finally {
         wsClient.respondSessionOpen(message.openId, opened);
+      }
+    })();
+  }), [showSession]);
+
+  return null;
+}
+
+/**
+ * Show or close a file when the Tessera CLI asks for it (`tessera file open`).
+ *
+ * Only a window already showing the calling Session acts, so a file never
+ * appears in a window the user is using for something else. When no window
+ * shows it, the server asks again with `reveal`.
+ */
+export function WorkspaceFileRequestListener() {
+  const showSession = useShowNamedSession();
+
+  useEffect(() => wsClient.subscribeServerMessages((message) => {
+    if (message.type !== 'workspace_file_request') return;
+    void (async () => {
+      let outcome: WorkspaceFileRequestOutcome = 'declined';
+      try {
+        // Closing also applies to a hidden browser tab; opening there would show nothing.
+        const visible = getElectronPlatform() !== null || document.visibilityState === 'visible';
+        if (!visible && message.action === 'open') return;
+        if (message.reveal && !await showSession(message.sessionId)) return;
+        outcome = handleWorkspaceFileRequest(message);
+      } finally {
+        wsClient.respondWorkspaceFile(message.openId, outcome);
       }
     })();
   }), [showSession]);

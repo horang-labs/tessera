@@ -31,7 +31,11 @@ export type ControlTelemetryOperation =
   | 'worktree_show'
   | 'worktree_create'
   | 'worktree_move'
+  | 'worktree_archive'
+  | 'worktree_unarchive'
   | 'collection_list'
+  | 'file_open'
+  | 'file_close'
   | 'session_list'
   | 'session_show'
   | 'session_search'
@@ -49,6 +53,7 @@ export type ControlTelemetryOperation =
   | 'session_send_keys'
   | 'session_stop'
   | 'session_archive'
+  | 'session_unarchive'
   | 'session_delete';
 
 export interface ControlTelemetryRecord {
@@ -232,6 +237,38 @@ export function createControlHttpHandler(options: {
         return true;
       }
 
+      const fileMatch = pathname.match(new RegExp(`^${CONTROL_ROUTE_PREFIX}/files/(open|close)$`));
+      if (fileMatch) {
+        requireMethod(request, 'POST');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['path', 'cwd', 'side'], 'File view');
+        const { path, cwd, side } = body;
+        if (!isControlFilePath(path) || !isControlFilePath(cwd)
+          || (side !== undefined && typeof side !== 'boolean')) {
+          throw new ControlOperationError('INVALID_USAGE', 'A file path is required.', 400);
+        }
+        writeSuccess(response, await service.viewFile(
+          { path, cwd, side: side === true, action: fileMatch[1] === 'open' ? 'open' : 'close' },
+          context,
+        ));
+        return true;
+      }
+
+      const worktreeArchiveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/(archive|unarchive)$`),
+      );
+      if (worktreeArchiveMatch) {
+        requireMethod(request, 'POST');
+        const worktreeId = decodeControlId(worktreeArchiveMatch[1], 'Worktree');
+        rejectUnknownFields(await readJsonObject(request), [], 'Worktree archive');
+        writeSuccess(response, await service.setWorktreeArchived(
+          worktreeId,
+          worktreeArchiveMatch[2] === 'archive',
+          context,
+        ));
+        return true;
+      }
+
       const worktreeSessionsMatch = pathname.match(
         new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/sessions$`),
       );
@@ -355,6 +392,17 @@ export function createControlHttpHandler(options: {
           throw new ControlOperationError('INVALID_USAGE', 'Session archive does not accept fields.', 400);
         }
         writeSuccess(response, await service.archiveSession(sessionId, context));
+        return true;
+      }
+
+      const sessionUnarchiveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/sessions/([^/]+)/unarchive$`),
+      );
+      if (sessionUnarchiveMatch) {
+        requireMethod(request, 'POST');
+        const sessionId = decodeControlId(sessionUnarchiveMatch[1], 'Session');
+        rejectUnknownFields(await readJsonObject(request), [], 'Session unarchive');
+        writeSuccess(response, await service.unarchiveSession(sessionId, context));
         return true;
       }
 
@@ -484,6 +532,15 @@ export function classifyControlTelemetryOperation(
     new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/[^/]+/move$`).test(pathname)
     && method === 'POST'
   ) return 'worktree_move';
+  if (method === 'POST' && pathname === `${CONTROL_ROUTE_PREFIX}/files/open`) return 'file_open';
+  if (method === 'POST' && pathname === `${CONTROL_ROUTE_PREFIX}/files/close`) return 'file_close';
+  const worktreeArchiveOperation = new RegExp(
+    `^${CONTROL_ROUTE_PREFIX}/worktrees/[^/]+/(archive|unarchive)$`,
+  ).exec(pathname)?.[1];
+  if (worktreeArchiveOperation) {
+    if (method !== 'POST') return null;
+    return worktreeArchiveOperation === 'archive' ? 'worktree_archive' : 'worktree_unarchive';
+  }
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'GET') return 'session_search';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'POST') return 'session_create';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions/launch` && method === 'POST') {
@@ -495,7 +552,7 @@ export function classifyControlTelemetryOperation(
   ) return 'session_list';
 
   const sessionOperation = new RegExp(
-    `^${CONTROL_ROUTE_PREFIX}/sessions/[^/]+/(start|read|wait|prompt|keys|stop|archive|delete|open|rename)$`,
+    `^${CONTROL_ROUTE_PREFIX}/sessions/[^/]+/(start|read|wait|prompt|keys|stop|archive|unarchive|delete|open|rename)$`,
   ).exec(pathname)?.[1];
   if (sessionOperation) {
     const expectedMethod = sessionOperation === 'read' ? 'GET' : 'POST';
@@ -508,6 +565,7 @@ export function classifyControlTelemetryOperation(
       keys: 'session_send_keys',
       stop: 'session_stop',
       archive: 'session_archive',
+      unarchive: 'session_unarchive',
       delete: 'session_delete',
       open: 'session_open',
       rename: 'session_rename',
@@ -524,6 +582,11 @@ export function classifyControlTelemetryOperation(
     return 'project_show';
   }
   return null;
+}
+
+function isControlFilePath(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+    && value.length <= 4096 && !/[\x00-\x1f]/.test(value);
 }
 
 function readSessionSearchParams(params: URLSearchParams): {

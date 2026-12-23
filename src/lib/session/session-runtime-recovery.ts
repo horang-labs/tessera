@@ -9,9 +9,13 @@ export function recordSessionRuntime(event: {
   sessionId: string;
   userId: string;
   running: boolean;
+  unexpectedExit?: boolean;
 }): void {
   // Shutdown terminates PTYs but must retain the next launch's recovery set.
   if (isServerShuttingDown()) return;
+  // So must a crash: when WSL goes down, every PTY dies while this server lives
+  // on, and the user expects those sessions back after restarting the app.
+  if (!event.running && event.unexpectedExit) return;
   const db = getDb();
   if (event.running) {
     db.prepare(`

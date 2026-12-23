@@ -26,6 +26,10 @@ test('restart restores live sessions across projects without mounting a terminal
   recordSessionRuntime({ sessionId: 'stopped-session', userId: 'wsl-user', running: true });
   recordSessionRuntime({ sessionId: 'stopped-session', userId: 'wsl-user', running: false });
   const { getDb } = await import('@/lib/db/database');
+  // WSL going down kills the PTY while the server stays up.
+  createSession('crashed-session', 'project-a', 'crashed', 'codex', { providerState: JSON.stringify({ kind: 'terminal' }) });
+  recordSessionRuntime({ sessionId: 'crashed-session', userId: 'wsl-user', running: true });
+  recordSessionRuntime({ sessionId: 'crashed-session', userId: 'wsl-user', running: false, unexpectedExit: true });
   createSession('archived-session', 'project-a', 'archived', 'codex', { providerState: JSON.stringify({ kind: 'terminal' }) });
   recordSessionRuntime({ sessionId: 'archived-session', userId: 'wsl-user', running: true });
   getDb().prepare('UPDATE sessions SET archived = 1 WHERE id = ?').run('archived-session');
@@ -41,11 +45,11 @@ test('restart restores live sessions across projects without mounting a terminal
     assert.equal(request.mode, 'detached');
     launched.push(request.sessionId);
   });
-  assert.deepEqual(launched.sort(), ['project-a-session', 'project-b-session']);
+  assert.deepEqual(launched.sort(), ['crashed-session', 'project-a-session', 'project-b-session']);
   const attempted: string[] = [];
   await restoreSessionRuntimes(async (request) => {
     attempted.push(request.sessionId);
     if (request.sessionId === 'project-a-session') throw new Error('WSL temporarily unavailable');
   });
-  assert.deepEqual(attempted.sort(), ['project-a-session', 'project-b-session']);
+  assert.deepEqual(attempted.sort(), ['crashed-session', 'project-a-session', 'project-b-session']);
 });

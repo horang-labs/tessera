@@ -336,6 +336,31 @@ test('session PTY lifecycle reports running until the process exits', async () =
   assert.deepEqual([...manager.getActiveSessionIds('user-a')], []);
 });
 
+test('only a crash is reported as an unexpected exit, not a quit or a close', async () => {
+  const spawned: FakePty[] = [];
+  const exits: Array<true | undefined> = [];
+  const manager = new TerminalManager(
+    () => {},
+    async () => createFactory(spawned),
+    undefined,
+    {
+      onSessionRuntimeStateChange: (state) => {
+        if (!state.running) exits.push(state.unexpectedExit);
+      },
+    },
+  );
+
+  // 135 (SIGBUS) and 1 are what live PTYs reported when WSL went down.
+  for (const exitCode of [135, 1, 0, 130]) {
+    await manager.create(createOptions());
+    spawned.at(-1)!.emitExit(exitCode);
+  }
+  await manager.create(createOptions());
+  await manager.closeSession('session-a', 'user-a');
+
+  assert.deepEqual(exits, [true, true, undefined, undefined, undefined]);
+});
+
 test('server-side Session snapshots expose the bounded live screen and normalized lifecycle', async () => {
   const delivered: ServerTransportMessage[] = [];
   const spawned: FakePty[] = [];

@@ -666,6 +666,9 @@ function SubSessionRow({
   }, [isRenaming, sess.id, reorder]);
 
   const dropPosition = reorder?.indicatorFor(sess.id) ?? null;
+  const hoverActionFadeStyle = getSidebarHoverActionFadeStyle(
+    getSidebarActionSurface({ isActive: tabState === 'current', isSelected }),
+  );
 
   return (
     <div
@@ -800,62 +803,73 @@ function SubSessionRow({
         // carries them via onContextMenu), and the kebab itself is always
         // visible. Hover on touch is unreliable and, when it does fire on tap,
         // races the row's own onClick that opens the session.
+        // Desktop actions overlay the row, as on Task and Chat rows: taking layout
+        // space on hover would narrow the title and re-wrap it onto a second line.
         <div className={cn(
-          'flex shrink-0 items-center gap-0.5',
-          // Keep revealed actions in the flex layout so the title truncates
-          // before them instead of painting underneath the buttons.
-          !isHovered && 'sm:hidden',
+          'flex shrink-0 items-center',
+          'sm:absolute sm:inset-y-0 sm:right-0 sm:justify-end sm:rounded-r-md sm:pr-1.5 sm:transition-opacity sm:duration-150',
+          runtimePresentation.canStop ? 'sm:w-20' : 'sm:w-16',
+          isHovered
+            ? 'sm:opacity-100 sm:pointer-events-auto'
+            : 'sm:opacity-0 sm:pointer-events-none',
         )}>
-          {runtimePresentation.canStop && onStopProcess && (
-            <StopProcessButton
-              telemetryControl="task.stop"
+          <div
+            aria-hidden
+            className="absolute inset-0 rounded-r-md max-sm:hidden"
+            style={hoverActionFadeStyle}
+          />
+          <div className="relative flex items-center gap-0.5">
+            {runtimePresentation.canStop && onStopProcess && (
+              <StopProcessButton
+                telemetryControl="task.stop"
+                telemetrySurface="workspace_list"
+                onClick={handleStopProcess}
+                className={cn(
+                  'max-sm:hidden rounded p-0.5 text-(--error) transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--error)_10%,transparent)] active:scale-90',
+                  isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                )}
+                testId={`collection-subsession-quick-stop-${sess.id}`}
+              />
+            )}
+            {onArchive && (
+              <ArchiveConfirmButton
+                telemetryControl="task.archive_toggle"
+                telemetrySurface="workspace_list"
+                isConfirming={isConfirmingArchive}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  handleArchiveClick();
+                }}
+                className={cn(
+                  'max-sm:hidden rounded p-0.5 transition-all duration-150',
+                  isConfirmingArchive
+                    ? 'bg-[color-mix(in_srgb,var(--success)_10%,transparent)] text-(--success)'
+                    : 'text-(--text-muted) hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:text-(--accent)',
+                  isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                )}
+                testId={`collection-subsession-quick-archive-${sess.id}`}
+                confirmTitle="Click again to archive"
+                idleTitle="Archive"
+              />
+            )}
+            <OverflowMenuButton
+              telemetryControl="task.menu.open"
               telemetrySurface="workspace_list"
-              onClick={handleStopProcess}
-              className={cn(
-                'max-sm:hidden rounded p-0.5 text-(--error) transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--error)_10%,transparent)] active:scale-90',
-                isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
-              )}
-              testId={`collection-subsession-quick-stop-${sess.id}`}
-            />
-          )}
-          {onArchive && (
-            <ArchiveConfirmButton
-              telemetryControl="task.archive_toggle"
-              telemetrySurface="workspace_list"
-              isConfirming={isConfirmingArchive}
+              buttonRef={moreRef}
               onClick={(event) => {
                 event.stopPropagation();
-                event.preventDefault();
-                handleArchiveClick();
+                onContextMenu?.(event, 'chat', sess.id, collectionId, true);
               }}
+              size="compact"
               className={cn(
-                'max-sm:hidden rounded p-0.5 transition-all duration-150',
-                isConfirmingArchive
-                  ? 'bg-[color-mix(in_srgb,var(--success)_10%,transparent)] text-(--success)'
-                  : 'text-(--text-muted) hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:text-(--accent)',
-                isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                'shrink-0 text-(--text-muted) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
+                // Always available on phone; desktop keeps the hover-reveal.
+                'max-sm:opacity-100',
+                isHovered ? 'sm:opacity-100' : 'sm:opacity-0 sm:pointer-events-none',
               )}
-              testId={`collection-subsession-quick-archive-${sess.id}`}
-              confirmTitle="Click again to archive"
-              idleTitle="Archive"
             />
-          )}
-          <OverflowMenuButton
-            telemetryControl="task.menu.open"
-            telemetrySurface="workspace_list"
-            buttonRef={moreRef}
-            onClick={(event) => {
-              event.stopPropagation();
-              onContextMenu?.(event, 'chat', sess.id, collectionId, true);
-            }}
-            size="compact"
-            className={cn(
-              'shrink-0 text-(--text-muted) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
-              // Always available on phone; desktop keeps the hover-reveal.
-              'max-sm:opacity-100',
-              isHovered ? 'sm:opacity-100' : 'sm:opacity-0 sm:pointer-events-none',
-            )}
-          />
+          </div>
         </div>
       )}
     </div>

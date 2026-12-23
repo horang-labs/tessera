@@ -1,6 +1,6 @@
 ---
 name: tessera-cli
-description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, stop a live runtime, show a workspace video to the user who asked to watch it, or push a phone notification when the user asked to be told once work is finished.
+description: Operate Tessera-managed Projects, Worktrees, and Sessions through the injected version-matched control CLI. Use when an agent running inside Tessera needs to inspect its caller context, find a past Session the user half-remembers and show it in their Tessera window, create an isolated Worktree, launch or observe a Session, send a follow-up at a known input boundary, stop a live runtime, show, open or close a file or document in the user's Tessera window (in a tab or beside the Session) when they ask to see it, show a workspace video to the user who asked to watch it, or push a phone notification when the user asked to be told once work is finished.
 ---
 
 # Tessera CLI
@@ -22,6 +22,20 @@ Use structured `data` and `error` objects instead of scraping human-readable out
 ## Open a video for the user
 
 When a user request contains a Tessera video surface ID, find the requested MP4 first. Ask which file they meant if ambiguous. Use `"$TESSERA_CLI_COMMAND" session open-video "<surface-id-from-request>" "relative/path.mp4" --json` with a path relative to the session workspace. The phone that submitted the PTY prompt receives the player. On INPUT_NOT_ACCEPTED ask the user to reopen the panel and repeat the request. For a desktop request without a video surface ID use the usual desktop player.
+
+## Show a file to the user
+
+When the user asks you to open, show, or close a file ("open A.txt", "put A.md beside this", "close it"), show it in their Tessera window instead of an external editor:
+
+```sh
+"$TESSERA_CLI_COMMAND" file open "docs/A.md" --json
+"$TESSERA_CLI_COMMAND" file open "/mnt/e/shared/A.txt" --side --json
+"$TESSERA_CLI_COMMAND" file close "docs/A.md" --json
+```
+
+Use `--side` when the user wants it at the side, in the next panel, or visible while you work; without it the file opens in its own tab. Relative paths start from your current directory, and files outside the workspace work too. An open file updates by itself when you edit it, so do not reopen it after each change, and do not paste its contents into the chat.
+
+`placement` reports `side` or `tab`; `--side` falls back to `tab` on a phone or when the panel is too narrow, so mention that if it happens. On `FILE_HAS_UNSAVED_CHANGES` the user is editing that file in Tessera: ask them to save or discard first, and do not overwrite the file. Open files only when the user asks.
 
 ## Notify the user's phone
 
@@ -157,9 +171,22 @@ Archive an exact Session ID when the user requests it or the authorized work inc
 
 Archive stops the Session's backing runtimes and preserves its conversation and Worktree, including when it is the Worktree's last Session. Siblings remain active. `session stop` only stops a runtime; it does not archive the Session.
 
-An archived Session leaves the normal CLI list and cannot be shown, started, read, or prompted through that active Session interface. Repeating archive on the known ID is supported while its parent Worktree remains active; the existing app UI handles restore. A child of an archived Worktree cannot be archived independently.
+An archived Session leaves the normal CLI list and cannot be shown, started, read, or prompted through that active Session interface. Repeating archive on the known ID is supported while its parent Worktree remains active. `session unarchive "$session_id" --json` restores it. A child of an archived Worktree cannot be archived independently.
 
 Have the parent archive a worker after inspecting its result. Self-archive can terminate the invoking runtime before it receives the response. Never archive a pre-existing Session outside the user's authorized scope.
+
+## Archive a Worktree
+
+Archive an exact Worktree ID when the user requests it or the authorized work includes retiring that Worktree:
+
+```sh
+"$TESSERA_CLI_COMMAND" worktree archive "$worktree_id" --json
+"$TESSERA_CLI_COMMAND" worktree unarchive "$worktree_id" --json
+```
+
+This is the app's own archive: it stops every Session in the Worktree and hides the Worktree with all of its Sessions. The folder, branch, and conversations stay, but the user's retention setting may later delete an archived Worktree's folder, so check for uncommitted or unpushed work first and tell the user about any. `worktree list` omits archived Worktrees, so keep the ID if you may need to restore it.
+
+`WORKTREE_UNAVAILABLE` on unarchive means the folder is already gone. Archiving the Worktree you are running in stops your own Session before the response arrives; do it only when the user asks for exactly that, and as the last step.
 
 ## Delete a Session
 

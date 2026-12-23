@@ -24,6 +24,15 @@ import type {
  * 텍스트 콘텐츠 블록
  * CLI stdin 프로토콜: {"type":"text","text":"..."}
  */
+export type WorkspaceFileRequestOutcome =
+  | 'side'
+  | 'tab'
+  | 'closed'
+  | 'unsaved'
+  | 'not_open'
+  /** This window does not show the Session. */
+  | 'declined';
+
 export type TextContentBlock = {
   type: 'text';
   text: string;
@@ -147,7 +156,14 @@ export type ClientMessage =
   | { type: 'subscribe_workspace_files'; requestId: string; sessionId: string; subscriberId: string }
   | { type: 'unsubscribe_workspace_files'; requestId: string; sessionId: string; subscriberId: string }
   /** A UI connection's answer to `session_open_request`. */
-  | { type: 'session_open_result'; requestId: string; openId: string; opened: boolean };
+  | { type: 'session_open_result'; requestId: string; openId: string; opened: boolean }
+  /** A UI connection's answer to `workspace_file_request`. */
+  | {
+      type: 'workspace_file_result';
+      requestId: string;
+      openId: string;
+      outcome: WorkspaceFileRequestOutcome;
+    };
 
 /** A session title changed by an agent through the Tessera CLI (progress update or rename). */
 export type SessionTitleChange = {
@@ -625,6 +641,17 @@ export type AppServerMessage =
     }
   /** The Tessera CLI asked the UI to show this Session; answer with `session_open_result`. */
   | { type: 'session_open_request'; openId: string; sessionId: string }
+  /** The Tessera CLI asked the UI to show or close a file; answer with `workspace_file_result`. */
+  | {
+      type: 'workspace_file_request';
+      openId: string;
+      sessionId: string;
+      /** Workspace-relative, or absolute for a file outside the workspace. */
+      path: string;
+      action: 'open' | 'close';
+      side: boolean;
+      reveal: boolean;
+    }
   | {
       type: 'worktree_diff_stats';
       workDir: string;

@@ -43,7 +43,7 @@ async function startRuntime(t: test.TestContext) {
     import('@/lib/ws/server'),
     import('@/lib/control/service'),
   ]);
-  const [controlProjects, controlWorktrees, controlCollections, mover, creator, httpHandler, descriptor] = await Promise.all([
+  const [controlProjects, controlWorktrees, controlCollections, mover, creator, httpHandler, descriptor, archiver] = await Promise.all([
     import('@/lib/control/database-project-source'),
     import('@/lib/control/database-worktree-source'),
     import('@/lib/control/database-collection-source'),
@@ -51,6 +51,7 @@ async function startRuntime(t: test.TestContext) {
     import('@/lib/control/worktree-creator'),
     import('@/lib/control/http-handler'),
     import('@/lib/control/runtime-descriptor'),
+    import('@/lib/control/archiver'),
   ]);
   await database.initDatabase();
 
@@ -89,6 +90,7 @@ async function startRuntime(t: test.TestContext) {
       worktreeCreator: creator.createDatabaseControlWorktreeCreator({ userId: USER_ID }),
       collections: controlCollections.createDatabaseControlCollectionSource(),
       worktreeCollectionMover: mover.createDatabaseControlWorktreeCollectionMover({ userId: USER_ID }),
+      archiver: archiver.createDatabaseControlArchiver({ userId: USER_ID }),
     }),
   });
 
@@ -235,6 +237,66 @@ test('worktree create --collection stores the Collection and a wrong ID creates 
       assert.equal(bad.code, 2, args.join(' '));
       assert.equal(bad.body.error?.code, 'INVALID_USAGE');
     }
+  } finally {
+    await rt.close();
+  }
+});
+
+test('worktree archive hides a Worktree with its Sessions and unarchive brings them back', async (t) => {
+  const rt = await startRuntime(t);
+  try {
+    const repo = createRepository('archive-a');
+    rt.projects.registerProject(repo, repo, 'A');
+    const created = await rt.cli(['worktree', 'create', '--project', repo, '-b', 'feature/archive', 'main']);
+    assert.equal(created.code, 0, JSON.stringify(created.body));
+    const { worktreeId, path: worktreePath } = created.body.data as { worktreeId: string; path: string };
+    const taskId = taskRow(rt, worktreeId).id;
+    rt.sessions.createSession('s-archive-1', repo, 'First', 'claude-code', { taskId });
+    const archivedAt = () => (rt.getDb()
+      .prepare('SELECT archived_at FROM tasks WHERE id = ?').get(taskId) as { archived_at: string | null }).archived_at;
+    const listed = async () => (await rt.cli(['worktree', 'list', '--project', repo])).body.data.worktrees
+      .some((worktree: { worktreeId: string }) => worktree.worktreeId === worktreeId);
+
+    rt.messages.length = 0;
+    const archived = await rt.cli(['worktree', 'archive', worktreeId]);
+    assert.deepEqual(archived, {
+      code: 0, body: { ok: true, apiVersion: 1, data: { worktreeId, archived: true } },
+    });
+    assert.deepEqual(
+      rt.messages.map(({ type, taskId: id, archived: state }) => ({ type, id, state })),
+      [{ type: 'task_mutated', id: taskId, state: true }, { type: 'session_mutated', id: taskId, state: true }],
+    );
+    assert.equal(await listed(), false);
+    assert.equal(fs.existsSync(worktreePath), true);
+
+    // Repeating succeeds without restarting the retention clock or notifying windows.
+    const firstArchivedAt = archivedAt();
+    rt.messages.length = 0;
+    assert.equal((await rt.human(['worktree', 'archive', worktreeId])).stdout, `Archived Worktree ${worktreeId}\n`);
+    assert.equal(archivedAt(), firstArchivedAt);
+    assert.equal(rt.messages.length, 0);
+
+    const child = await rt.cli(['session', 'unarchive', 's-archive-1']);
+    assert.equal(child.body.error?.code, 'SESSION_ARCHIVE_CONFLICT');
+
+    assert.equal((await rt.human(['worktree', 'unarchive', worktreeId])).stdout, `Restored Worktree ${worktreeId}\n`);
+    assert.equal(await listed(), true);
+
+    rt.sessions.updateSession('s-archive-1', { archived: 1, archived_at: new Date().toISOString() });
+    const restored = await rt.cli(['session', 'unarchive', 's-archive-1']);
+    assert.deepEqual(restored.body.data, { sessionId: 's-archive-1', archived: false });
+    assert.equal(rt.sessions.getSession('s-archive-1')?.archived, 0);
+
+    await rt.cli(['worktree', 'archive', worktreeId]);
+    fs.rmSync(worktreePath, { recursive: true, force: true });
+    assert.equal((await rt.cli(['worktree', 'unarchive', worktreeId])).body.error?.code, 'WORKTREE_UNAVAILABLE');
+
+    for (const action of ['archive', 'unarchive']) {
+      assert.equal((await rt.cli(['worktree', action, 'wt_missing'])).body.error?.code, 'WORKTREE_NOT_FOUND');
+      assert.equal((await rt.cli(['worktree', action])).code, 2);
+      assert.equal((await rt.cli(['worktree', action, worktreeId, '--bogus'])).code, 2);
+    }
+    assert.equal((await rt.cli(['session', 'unarchive', 'missing'])).body.error?.code, 'SESSION_NOT_FOUND');
   } finally {
     await rt.close();
   }

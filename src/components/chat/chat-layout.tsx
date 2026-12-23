@@ -72,6 +72,7 @@ import { TAB_STORE_KEY } from "@/types/tab";
 import {
   SessionLinkOpener,
   SessionOpenRequestListener,
+  WorkspaceFileRequestListener,
 } from "@/components/session/session-open-request-listener";
 
 const SIDEBAR_RESIZE_HANDLE_WIDTH = 1;
@@ -739,6 +740,7 @@ export function ChatLayout() {
       <SettingsPanel />
       <ToastContainer />
       <SessionOpenRequestListener />
+      <WorkspaceFileRequestListener />
       <SessionLinkOpener projectsLoaded={projectsLoaded} />
       <UpdateNotifier />
       <SelectionActionBar />

@@ -1,7 +1,11 @@
 import type { ServerTransportMessage } from '../ws/message-types';
 import logger from '../logger';
 import { invalidateProviderSessionOptionsCache } from '../cli/provider-session-options';
-import { refreshRemoteModelConfig, type ModelConfigFetchReason } from './remote-config';
+import {
+  refreshRemoteModelConfig,
+  type ModelConfigFetchReason,
+  type ModelConfigRefreshResult,
+} from './remote-config';
 import type {
   TelemetryFormFactor,
   TelemetryPromptSource,
@@ -10,15 +14,18 @@ import type {
 
 // No periodic poll: the remote model config is refreshed (and the usage beacon counted)
 // on app launch (server.ts), each Claude session creation (session-orchestrator-lifecycle),
-// and each accepted prompt (the prompt-beacon route). The reason is sent as
+// and each accepted prompt (the prompt-beacon route), plus the Settings refresh button.
+// The reason is sent as
 // X-Tessera-Event so the Worker can count these independently.
 
 type BroadcastFn = (message: ServerTransportMessage) => void;
 
-let broadcastFn: BroadcastFn | null = null;
+// Set by the server entrypoint, also used from Next route handlers (a separate module copy).
+const BROADCAST_KEY = Symbol.for('tessera.modelConfigBroadcast');
+const broadcastGlobal = globalThis as unknown as Record<symbol, BroadcastFn | undefined>;
 
 export function setModelConfigBroadcast(fn: BroadcastFn): void {
-  broadcastFn = fn;
+  broadcastGlobal[BROADCAST_KEY] = fn;
 }
 
 /**
@@ -33,15 +40,17 @@ export async function triggerModelConfigRefresh(
     source?: TelemetryPromptSource;
     formFactor?: TelemetryFormFactor;
   } = {},
-): Promise<void> {
+): Promise<ModelConfigRefreshResult> {
   try {
-    const { changed } = await refreshRemoteModelConfig(reason, {}, dimensions);
-    if (changed) {
+    const result = await refreshRemoteModelConfig(reason, {}, dimensions);
+    if (result.changed) {
       invalidateProviderSessionOptionsCache();
-      broadcastFn?.({ type: 'model_config_updated', providerId: 'claude-code' });
+      broadcastGlobal[BROADCAST_KEY]?.({ type: 'model_config_updated', providerId: 'claude-code' });
       logger.info({ reason }, 'Model config updated from remote');
     }
+    return result;
   } catch (error) {
     logger.error({ error, reason }, 'Model config refresh error');
+    return { changed: false, ok: false };
   }
 }

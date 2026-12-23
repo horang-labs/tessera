@@ -4,6 +4,7 @@ import type {
   ServerTransportMessage,
   ContentBlock,
   SessionSpawnConfig,
+  WorkspaceFileRequestOutcome,
 } from './message-types';
 import { PTY_LATENCY_ENABLED, traceTerminalLatency } from '@/lib/terminal/terminal-latency-diagnostics';
 import type { ProviderMeta } from '@/lib/cli/providers/types';
@@ -604,6 +605,10 @@ export class WebSocketClient {
 
   respondSessionOpen(openId: string, opened: boolean): boolean {
     return this.sendRequest('session_open_result', { openId, opened });
+  }
+
+  respondWorkspaceFile(openId: string, outcome: WorkspaceFileRequestOutcome): boolean {
+    return this.sendRequest('workspace_file_result', { openId, outcome });
   }
 
   subscribeWorkspaceFiles(sessionId: string, subscriberId: string): boolean {
