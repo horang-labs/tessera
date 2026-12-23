@@ -15,6 +15,7 @@ import {
   openFilePathOnHost,
   toAbsoluteWorkspacePath,
 } from "@/lib/workspace-tabs/file-path-actions";
+import { isAbsoluteFileTabPath } from "@/lib/workspace-files/file-tab-path";
 import type { GitDiffData } from "@/types/git";
 import type { WorkspaceFileData } from "@/types/workspace-file";
 import type { WorkspaceTarget } from '@/types/worktree';
@@ -81,7 +82,8 @@ function normalizeWorkspaceAssetPath(markdownPath: string, src: string): string 
     normalizedParts.push(part);
   }
 
-  return normalizedParts.length > 0 ? normalizedParts.join("/") : null;
+  if (normalizedParts.length === 0) return null;
+  return `${markdownPath.startsWith("/") ? "/" : ""}${normalizedParts.join("/")}`;
 }
 
 function isBrowserImageSrc(src: string): boolean {
@@ -391,7 +393,8 @@ export function WorkspaceCodeView({
   const diffData = mode === "diff" ? (data as GitDiffData | null) : null;
   const absolutePath = toAbsoluteWorkspacePath(
     mode === "diff" ? diffData?.workDir : fileData?.workDir,
-    path,
+    // A file outside the workspace is loaded relative to its own folder.
+    fileData && isAbsoluteFileTabPath(path) ? fileData.path : path,
   );
   const copied = copiedKey === `${mode}:${path}`;
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);

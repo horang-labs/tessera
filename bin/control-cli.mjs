@@ -60,6 +60,9 @@ export async function runControlCli(options) {
   try {
     invocation = parseControlInvocation(argv, env);
     await materializePromptChoice(invocation, env);
+    if (invocation.kind === 'file-open' || invocation.kind === 'file-close') {
+      invocation.requestBody.cwd = env.TESSERA_CLI_CWD?.trim() || process.cwd();
+    }
   } catch (error) {
     return writeFailure(
       json,
@@ -147,12 +150,18 @@ export function controlUsage() {
   tessera status [--json]
   tessera notify <message> [--json]
     Push one line (up to 300 characters) from the current Session to the user's phone.
+  tessera file open <path> [--side] [--json]
+    Shows a file in the user's Tessera window, with --side next to the current Session. It updates live as the file changes.
+  tessera file close <path> [--json]
   tessera project list [--json]
   tessera project show <project-id> [--json]
   tessera worktree list (--current | --project <project-id>) [--json]
   tessera worktree show <worktree-id> [--json]
   tessera worktree create (--current | --project <project-id>) [--mode <branch-off|checkout-branch>] -b <branch> [<start-point>] [--title <title>] [--collection <collection-id>] [--json]
   tessera worktree move <worktree-id> (--collection <collection-id> | --no-collection) [--json]
+  tessera worktree archive <worktree-id> [--json]
+    Stops every Session in the Worktree and moves it to the archive. The folder and branch stay until retention cleanup.
+  tessera worktree unarchive <worktree-id> [--json]
   tessera collection list (--current | --project <project-id>) [--json]
     Collections are made by the user in the app; use one only by its exact ID from collection list.
   tessera session list --worktree <worktree-id> [--json]
@@ -173,6 +182,7 @@ export function controlUsage() {
   tessera session send-keys <session-id> <enter|escape|ctrl-c|up|down|left|right>... [--json]
   tessera session stop <session-id> [--json]
   tessera session archive <session-id> [--json]
+  tessera session unarchive <session-id> [--json]
   tessera session delete <session-id> [--json]
 
 Runtime selection:
@@ -279,6 +289,49 @@ function parseControlInvocation(argv, env) {
       descriptorPath,
       kind: 'session-archive',
       requestPath: `/__tessera/control/v1/sessions/${encodeURIComponent(sessionId)}/archive`,
+      requestBody: {},
+    };
+  }
+  if (commandArgs[0] === 'session' && commandArgs[1] === 'unarchive') {
+    const sessionId = commandArgs[2];
+    if (commandArgs.length !== 3 || !sessionId?.trim() || sessionId.startsWith('-')) {
+      throw new Error('Session unarchive requires exactly one Session ID.');
+    }
+    return {
+      descriptorPath,
+      kind: 'session-unarchive',
+      requestPath: `/__tessera/control/v1/sessions/${encodeURIComponent(sessionId)}/unarchive`,
+      requestBody: {},
+    };
+  }
+  if (commandArgs[0] === 'file' && (commandArgs[1] === 'open' || commandArgs[1] === 'close')) {
+    const action = commandArgs[1];
+    const rest = commandArgs.slice(2);
+    const separator = rest.indexOf('--');
+    const options = separator === -1 ? rest : rest.slice(0, separator);
+    const side = action === 'open' && options.includes('--side');
+    const paths = options.filter((arg) => !(side && arg === '--side'));
+    if (paths.some((arg) => arg.startsWith('-')) || options.length - paths.length > 1) {
+      throw new Error(`Unknown or repeated option for file ${action}.`);
+    }
+    if (separator !== -1) paths.push(...rest.slice(separator + 1));
+    if (paths.length !== 1 || !paths[0].trim()) throw new Error(`File ${action} requires exactly one path.`);
+    return {
+      descriptorPath,
+      kind: `file-${action}`,
+      requestPath: `/__tessera/control/v1/files/${action}`,
+      requestBody: { path: paths[0], ...(side ? { side } : {}) },
+    };
+  }
+  if (commandArgs[0] === 'worktree' && (commandArgs[1] === 'archive' || commandArgs[1] === 'unarchive')) {
+    const [, action, worktreeId] = commandArgs;
+    if (commandArgs.length !== 3 || !worktreeId?.trim() || worktreeId.startsWith('-')) {
+      throw new Error(`Worktree ${action} requires exactly one Worktree ID.`);
+    }
+    return {
+      descriptorPath,
+      kind: `worktree-${action}`,
+      requestPath: `/__tessera/control/v1/worktrees/${encodeURIComponent(worktreeId)}/${action}`,
       requestBody: {},
     };
   }
@@ -1377,6 +1430,22 @@ function validateSuccessData(kind, data) {
       || data.archived !== true || data.worktreeRemoved !== false) return INVALID_SUCCESS_DATA;
     return { sessionId: data.sessionId, archived: true, worktreeRemoved: false };
   }
+  if (kind === 'file-open' || kind === 'file-close') {
+    const placements = kind === 'file-open' ? ['side', 'tab'] : [null];
+    if (!isRecord(data) || !isNonEmptyString(data.path) || !placements.includes(data.placement)) {
+      return INVALID_SUCCESS_DATA;
+    }
+    return { path: data.path, placement: data.placement };
+  }
+  if (kind === 'session-unarchive') {
+    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || data.archived !== false) return INVALID_SUCCESS_DATA;
+    return { sessionId: data.sessionId, archived: false };
+  }
+  if (kind === 'worktree-archive' || kind === 'worktree-unarchive') {
+    if (!isRecord(data) || !isNonEmptyString(data.worktreeId)
+      || data.archived !== (kind === 'worktree-archive')) return INVALID_SUCCESS_DATA;
+    return { worktreeId: data.worktreeId, archived: data.archived };
+  }
   if (kind === 'session-delete') {
     if (!isRecord(data) || !isNonEmptyString(data.sessionId)
       || data.deleted !== true || data.worktreeRemoved !== false) return INVALID_SUCCESS_DATA;
@@ -1537,6 +1606,20 @@ function writeEnvelope(json, envelope, exitCode, kind) {
 function writeHumanSuccess(kind, data) {
   if (kind === 'session-archive') {
     process.stdout.write(`Archived Session ${data.sessionId}\n`);
+    return;
+  }
+  if (kind === 'file-open' || kind === 'file-close') {
+    process.stdout.write(data.placement === null
+      ? `Closed ${data.path}\n`
+      : `Opened ${data.path} ${data.placement === 'side' ? 'beside the Session' : 'in a tab'}\n`);
+    return;
+  }
+  if (kind === 'session-unarchive') {
+    process.stdout.write(`Restored Session ${data.sessionId}\n`);
+    return;
+  }
+  if (kind === 'worktree-archive' || kind === 'worktree-unarchive') {
+    process.stdout.write(`${data.archived ? 'Archived' : 'Restored'} Worktree ${data.worktreeId}\n`);
     return;
   }
   if (kind === 'session-delete') {

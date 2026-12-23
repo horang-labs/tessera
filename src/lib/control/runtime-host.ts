@@ -21,6 +21,8 @@ import { createTerminalControlSessionObserver } from './session-observer';
 import { createWebSocketControlSessionOpener } from './session-opener';
 import { createDatabaseControlSessionRenamer } from './session-renamer';
 import { resolveControlUserId } from './user-context';
+import { createDatabaseControlArchiver } from './archiver';
+import { createWebSocketControlFileViewer } from './file-viewer';
 import { createDatabaseControlWorktreeCollectionMover } from './worktree-collection-mover';
 import { createDatabaseControlWorktreeCreator } from './worktree-creator';
 import { SettingsManager } from '@/lib/settings/manager';
@@ -100,6 +102,8 @@ export async function startControlRuntimeHost(
         worktreeCollectionMover: createDatabaseControlWorktreeCollectionMover({
           resolveUserId: requireUserId,
         }),
+        archiver: createDatabaseControlArchiver({ resolveUserId: requireUserId }),
+        fileViewer: createWebSocketControlFileViewer({ resolveUserId: requireUserId }),
         sessions: createDatabaseControlSessionSource(),
         sessionMutator: createDatabaseControlSessionMutator({
           resolveUserId: requireUserId,

@@ -36,7 +36,7 @@ function resolveTargetProjectDir(
   return peekTarget?.worktreeId === target.id ? peekTarget.projectDir : null;
 }
 
-function canOpenFileInKanbanPeek(): boolean {
+export function canOpenFileInKanbanPeek(): boolean {
   const settingsState = useSettingsStore.getState();
   // The rendered mode, not the stored one: a phone shows the list, so a peek
   // opened here would have nothing rendering it and the tap would do nothing.

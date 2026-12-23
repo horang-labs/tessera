@@ -30,6 +30,9 @@ export type ControlErrorCode =
   | 'CALLER_CONTEXT_UNAVAILABLE'
   | 'COLLECTION_NOT_FOUND'
   | 'CONTROL_VERSION_MISMATCH'
+  | 'FILE_HAS_UNSAVED_CHANGES'
+  | 'FILE_NOT_FOUND'
+  | 'FILE_NOT_OPEN'
   | 'INSTANCE_UNAVAILABLE'
   | 'INVALID_USAGE'
   | 'INVALID_START_POINT'
@@ -52,6 +55,8 @@ export type ControlErrorCode =
   | 'SESSION_RUNTIME_NOT_RUNNING'
   | 'UI_UNAVAILABLE'
   | 'WAIT_TIMEOUT'
+  | 'WORKTREE_ARCHIVE_CONFLICT'
+  | 'WORKTREE_UNAVAILABLE'
   | 'WORKTREE_CREATE_FAILED'
   | 'WORKTREE_NOT_FOUND'
   | 'WORKTREE_PERSIST_FAILED'
@@ -131,6 +136,35 @@ export interface ControlCollectionSource {
 /** Puts a Worktree into a Collection (or takes it out) and refreshes every window. */
 export interface ControlWorktreeCollectionMover {
   move(worktreeId: string, collectionId: string | null): Promise<void>;
+}
+
+/** Shows or closes a file beside a Session in the user's windows. */
+export interface ControlFileViewer {
+  show(request: ControlFileViewRequest & { sessionId: string }): Promise<PublicFileViewDto>;
+}
+
+export interface ControlFileViewRequest {
+  path: string;
+  cwd: string;
+  action: 'open' | 'close';
+  side: boolean;
+}
+
+export interface PublicFileViewDto {
+  path: string;
+  /** Where the file is now shown, or null once closed. */
+  placement: 'side' | 'tab' | null;
+}
+
+/** Archives and restores with the app's own lifecycle and refreshes every window. */
+export interface ControlArchiver {
+  setWorktreeArchived(worktreeId: string, archived: boolean): Promise<void>;
+  unarchiveSession(sessionId: string): Promise<void>;
+}
+
+export interface PublicWorktreeArchiveDto {
+  worktreeId: string;
+  archived: boolean;
 }
 
 export interface PublicCollectionDto {
@@ -420,6 +454,12 @@ export interface ControlService {
     collectionId: string | null,
     context: ControlCallerContext,
   ): Promise<PublicMovedWorktreeDto>;
+  viewFile(request: ControlFileViewRequest, context: ControlCallerContext): Promise<PublicFileViewDto>;
+  setWorktreeArchived(
+    worktreeId: string,
+    archived: boolean,
+    context: ControlCallerContext,
+  ): Promise<PublicWorktreeArchiveDto>;
   listSessions(
     worktreeId: string,
     context: ControlCallerContext,
@@ -442,6 +482,10 @@ export interface ControlService {
   ): Promise<PublicRenamedSessionDto>;
   deleteSession(sessionId: string, context: ControlCallerContext): Promise<PublicDeletedSessionDto>;
   archiveSession(sessionId: string, context: ControlCallerContext): Promise<PublicArchivedSessionDto>;
+  unarchiveSession(
+    sessionId: string,
+    context: ControlCallerContext,
+  ): Promise<{ sessionId: string; archived: false }>;
   createSession(
     request: ControlSessionCreationRequest,
     context: ControlCallerContext,
@@ -509,6 +553,15 @@ export class ControlSessionStartError extends ControlOperationError {
   }
 }
 
+function requireArchiver(archiver: ControlArchiver | undefined): ControlArchiver {
+  if (!archiver) {
+    throw new ControlOperationError(
+      'INSTANCE_UNAVAILABLE', 'This Tessera runtime cannot change archive states.', 503,
+    );
+  }
+  return archiver;
+}
+
 export function createControlService(options: {
   appVersion: string;
   runtimeId: string;
@@ -517,6 +570,8 @@ export function createControlService(options: {
   worktreeCreator?: ControlWorktreeCreator;
   collections?: ControlCollectionSource;
   worktreeCollectionMover?: ControlWorktreeCollectionMover;
+  archiver?: ControlArchiver;
+  fileViewer?: ControlFileViewer;
   sessions?: ControlSessionSource;
   sessionMutator?: ControlSessionMutator;
   sessionObserver?: ControlSessionObserver;
@@ -535,6 +590,8 @@ export function createControlService(options: {
     worktreeCreator,
     collections,
     worktreeCollectionMover,
+    archiver,
+    fileViewer,
     sessions,
     sessionMutator,
     sessionObserver,
@@ -639,6 +696,25 @@ export function createControlService(options: {
       }
       await worktreeCollectionMover.move(worktreeId, collectionId);
       return { worktreeId, collectionId };
+    },
+
+    async viewFile(request, context) {
+      if (!context.sessionId) {
+        throw new ControlOperationError(
+          'CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400,
+        );
+      }
+      if (!fileViewer) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE', 'This Tessera runtime cannot show files.', 503,
+        );
+      }
+      return fileViewer.show({ ...request, sessionId: context.sessionId });
+    },
+
+    async setWorktreeArchived(worktreeId, archived) {
+      await requireArchiver(archiver).setWorktreeArchived(worktreeId, archived);
+      return { worktreeId, archived };
     },
 
     async createWorktree(request, context) {
@@ -897,6 +973,11 @@ export function createControlService(options: {
       requireSession(support.sessions, sessionId, { includeArchived: true });
       await support.mutator.archive(sessionId);
       return { sessionId, archived: true, worktreeRemoved: false };
+    },
+
+    async unarchiveSession(sessionId) {
+      await requireArchiver(archiver).unarchiveSession(sessionId);
+      return { sessionId, archived: false };
     },
 
     async deleteSession(sessionId) {

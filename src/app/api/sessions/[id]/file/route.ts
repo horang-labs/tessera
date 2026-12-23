@@ -6,8 +6,10 @@ import { resolveSessionWorkspaceFilesystemRoot } from '@/lib/session/session-wor
 import { getAgentEnvironment } from '@/lib/cli/spawn-cli';
 import {
   readWorkspaceFileResponse,
+  statWorkspaceFile,
   WorkspaceFileError,
 } from '@/lib/workspace-files/read-workspace-file';
+import { resolveFileTabAccess } from '@/lib/workspace-files/displayed-file-path';
 import {
   createWorkspaceFile,
   saveWorkspaceFile,
@@ -74,6 +76,22 @@ async function authenticateAndResolveRoot(
   return { root, userId: auth.userId };
 }
 
+/** Reading and saving also reach files outside the workspace, named by absolute path. */
+async function authenticateAndResolveFile(
+  request: NextRequest,
+  sessionId: string,
+  readPath: () => string | Promise<string>,
+): Promise<{ root: string; path: string } | { response: NextResponse }> {
+  const auth = await requireAuthenticatedUserId(request, {
+    error: { code: 'unauthorized', message: 'Unauthorized' },
+  });
+  if ('response' in auth) return { response: auth.response };
+  const agentEnvironment = await getAgentEnvironment(auth.userId);
+  return resolveFileTabAccess(await readPath(), agentEnvironment, () => (
+    resolveSessionWorkspaceFilesystemRoot(sessionId, { agentEnvironment })
+  ));
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -81,12 +99,16 @@ export async function GET(
   const { id } = await params;
 
   try {
-    const resolved = await authenticateAndResolveRoot(request, id);
+    const searchParams = request.nextUrl.searchParams;
+    const resolved = await authenticateAndResolveFile(request, id, () => searchParams.get('path') ?? '');
     if ('response' in resolved) return resolved.response;
 
+    if (searchParams.get('stat') === '1') {
+      return NextResponse.json(await statWorkspaceFile(resolved.root, resolved.path));
+    }
     return await readWorkspaceFileResponse({
-      raw: request.nextUrl.searchParams.get('raw') === '1',
-      rawPath: request.nextUrl.searchParams.get('path') ?? '',
+      raw: searchParams.get('raw') === '1',
+      rawPath: resolved.path,
       root: resolved.root,
       sourceId: id,
       rangeHeader: request.headers.get('range'),
@@ -104,14 +126,19 @@ export async function PUT(
   const { id } = await params;
 
   try {
-    const resolved = await authenticateAndResolveRoot(request, id);
+    const readBody = async () => parseWriteBody(await request.json().catch(() => null));
+    let body: Awaited<ReturnType<typeof readBody>> | undefined;
+    const resolved = await authenticateAndResolveFile(request, id, async () => {
+      body = await readBody();
+      return body.path;
+    });
     if ('response' in resolved) return resolved.response;
-    const body = parseWriteBody(await request.json().catch(() => null));
+    if (!body) throw new WorkspaceFileError('invalid_request', 'Expected file content', 400);
 
     const saved = await saveWorkspaceFile(resolved.root, {
       baseMtimeMs: body.baseMtimeMs,
       content: body.content,
-      path: body.path,
+      path: resolved.path,
     });
 
     return NextResponse.json({
