@@ -44,6 +44,14 @@ export function PanelDivider({
       )}
       onPointerDown={handlePointerDown}
     >
+      {/* Invisible grab zone reaching into both neighbours. A span, so the
+          [&>div] line styles above do not paint it. */}
+      <span
+        className={cn(
+          'absolute',
+          isHorizontal ? 'inset-y-0 -left-1.5 -right-2.5' : 'inset-x-0 -top-2 -bottom-2'
+        )}
+      />
       {/* Visual 1px line centered in the hit area */}
       <div
         className={cn(

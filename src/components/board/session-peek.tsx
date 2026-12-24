@@ -445,7 +445,7 @@ export function SessionPeek({
                 style={{ touchAction: 'none' }}
                 data-testid="kanban-peek-file-resize-handle"
               >
-                <span className="pointer-events-none absolute inset-y-0 -left-1 -right-1" />
+                <span className="absolute inset-y-0 -left-1.5 -right-2.5" />
               </div>
             ) : null}
 
