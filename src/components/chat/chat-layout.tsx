@@ -716,6 +716,7 @@ export function ChatLayout() {
                   aria-label="Git panel resize handle"
                   data-testid="git-panel-resize-handle"
                 >
+                  <span className="absolute inset-y-0 -left-2 -right-2" />
                   <div className="pointer-events-none transition-all duration-150 bg-(--divider) w-px h-full" />
                 </div>
               )}
