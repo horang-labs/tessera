@@ -47,8 +47,16 @@ export interface TabSnapshot {
 export interface Tab {
   /** 탭의 고유 식별자. 생성 시 한 번 할당되고 변경되지 않음. */
   readonly id: string;
-  /** 이 탭이 속한 프로젝트. null이면 모든 프로젝트에서 보이는 전역 탭. */
+  /**
+   * 이 탭이 속한 프로젝트. null이면 전역 탭: 세션이 없으면 모든 프로젝트에서,
+   * 여러 프로젝트의 세션을 담았으면 그 프로젝트들에서만 보인다.
+   */
   projectDir: string | null;
+  /**
+   * 전역 탭이 담은 세션들의 프로젝트. 저장 시점에 기록해, 재시작 직후처럼 세션
+   * 목록이 아직 없을 때 어느 프로젝트에서 보일지 판단하는 데 쓴다.
+   */
+  memberProjectDirs?: string[];
   /** 수동 지정 탭 이름. null이면 활성 패널의 제목을 사용한다. */
   title: string | null;
   /** 프리뷰 탭 여부. 채팅 프리뷰와 파일 프리뷰는 서로 다른 슬롯으로 재사용됨. */
@@ -89,8 +97,13 @@ export interface TabStoreState {
 
   /** 프로젝트별 탭 상태 백업. 키 = projectDir (encodedDir). */
   projectTabStates: Record<string, ProjectTabState>;
-  /** 모든 프로젝트에서 항상 보이는 전역 탭 상태. */
+  /** 한 프로젝트에 속하지 않는 전역 탭 상태. */
   globalTabState: ProjectTabState | null;
+  /**
+   * 현재 프로젝트와 무관해 숨긴 전역 탭. `tabs`에 없는 전역 탭이 숨긴 것인지 닫은
+   * 것인지 구분한다 — 숨긴 탭은 저장할 때 보존하고 닫은 탭은 버린다.
+   */
+  hiddenGlobalTabIds: string[];
   /** 프로젝트별 화면에서 전역/프로젝트 탭이 합쳐져 보이는 순서. */
   tabOrderIdsByScope: Record<string, string[]>;
   /** Last selected tab in each Project/All Projects view, independent of tab ownership. */
@@ -291,6 +304,7 @@ export type TabStore = TabStoreState & TabStoreActions;
 export interface PersistedTab {
   id: string;
   projectDir?: string | null;
+  memberProjectDirs?: string[];
   snapshot: TabSnapshot;
   title: string | null;
   isPreview: boolean;
