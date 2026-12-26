@@ -1,3 +1,4 @@
+import type { AgentEnvironment } from '@/lib/settings/types';
 import type { ChildProcess } from 'child_process';
 import type { SessionHistoryEvent } from '@/lib/session-replay-types';
 import type { ProviderRuntimeControls } from '@/lib/session/session-control-types';
@@ -75,6 +76,22 @@ export interface ProviderTerminalSessionObserverOptions {
    * server's own home instead of the agent's.
    */
   userId?: string;
+}
+
+/** What a provider's own daemon is doing with one conversation. */
+export interface ProviderBackgroundActivity {
+  /** A turn is computing right now. */
+  active: boolean;
+  /** What the conversation wants from the user, once the turn is over. */
+  preview?: string;
+}
+
+export interface ProviderBackgroundActivityObserverOptions {
+  providerSessionId: string;
+  /** Where the attached CLI runs. Decides which filesystem holds the activity record. */
+  environment: AgentEnvironment;
+  /** Called repeatedly with the latest known activity, changed or not. */
+  onActivity: (activity: ProviderBackgroundActivity) => void;
 }
 
 export interface CliProbeSummary {
@@ -265,6 +282,14 @@ export interface CliProvider {
     providerSessionId: string;
     userId?: string;
   }): Promise<boolean>;
+
+  /**
+   * Follows a conversation the CLI's daemon runs while the PTY only attaches to
+   * it. Such a conversation never fires the hooks Tessera injects.
+   */
+  createBackgroundActivityObserver?(
+    options: ProviderBackgroundActivityObserverOptions,
+  ): { dispose(): void };
 
   /**
    * Recognizes, from what the PTY currently shows, that the running conversation

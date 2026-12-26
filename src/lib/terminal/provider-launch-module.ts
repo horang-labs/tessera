@@ -1,4 +1,5 @@
 import { cliProviderRegistry } from '@/lib/cli/providers/registry';
+import type { ProviderBackgroundActivity } from '@/lib/cli/providers/provider-contract';
 import type { CliProvider } from '@/lib/cli/providers/types';
 import { getAgentEnvironment } from '@/lib/cli/spawn-cli';
 import * as dbSessions from '@/lib/db/sessions';
@@ -164,6 +165,12 @@ interface ProviderLaunchModuleOptions {
     identity: TerminalProviderSessionIdentity;
     activation: 'active' | 'background';
   }) => void;
+  /** Reports activity of a conversation the provider's daemon runs. */
+  observeBackgroundActivity?: (options: {
+    terminalId: string;
+    userId: string;
+    activity: ProviderBackgroundActivity;
+  }) => void;
   prepareControlCliBridge?: (
     context: ControlCliBridgeContext,
   ) => Promise<PreparedControlCliBridge>;
@@ -174,6 +181,8 @@ interface ProviderLaunchDecision {
   provider: CliProvider;
   providerId: string;
   providerState: string | null;
+  /** Set when the PTY only attaches to a conversation the provider's daemon runs. */
+  backgroundProviderSessionId?: string;
 }
 
 function providerLaunchError(
@@ -365,12 +374,13 @@ async function buildLaunchDecision(
     const resume = providerSession.nativeFork
       || await sessionHistory.historyExists(request.sessionId);
     requireFreshConversationForPrompt(resume, request.initialPrompt);
+    const providerSessionActivation = providerSession.activation
+      ?? (providerSession.nativeFork ? 'background' : undefined);
     const built = buildProviderTerminalLaunch({
       providerId,
       sessionId: providerSession.providerSessionId,
       resume,
-      providerSessionActivation: providerSession.activation
-        ?? (providerSession.nativeFork ? 'background' : undefined),
+      providerSessionActivation,
       settingsJson: buildClaudeHookSettingsJson(hookCommandStyle),
       initialPrompt: request.initialPrompt,
       claudePluginDir,
@@ -382,6 +392,9 @@ async function buildLaunchDecision(
       provider: persisted.provider,
       providerId,
       providerState,
+      ...(providerSessionActivation === 'background'
+        ? { backgroundProviderSessionId: providerSession.providerSessionId }
+        : {}),
       launchSpec: {
         program: built.command,
         args: built.args,
@@ -891,6 +904,19 @@ export function createProviderLaunchModule(
         });
         resourceDisposers.add(() => providerSessionObserver.dispose());
         await providerSessionObserver.ready();
+        if (decision.backgroundProviderSessionId && options.observeBackgroundActivity) {
+          const { observeBackgroundActivity } = options;
+          const activityObserver = decision.provider.createBackgroundActivityObserver?.({
+            providerSessionId: decision.backgroundProviderSessionId,
+            environment: agentEnvironment,
+            onActivity: (activity) => observeBackgroundActivity({
+              terminalId,
+              userId: request.userId,
+              activity,
+            }),
+          });
+          if (activityObserver) resourceDisposers.add(() => activityObserver.dispose());
+        }
 
         const terminalOptions: Omit<TerminalCreateOptions, 'connectionId' | 'surfaceId'> = {
           userId: request.userId,

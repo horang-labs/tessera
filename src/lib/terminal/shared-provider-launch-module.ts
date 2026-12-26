@@ -2,6 +2,7 @@ import {
   createProviderLaunchModule,
   type ProviderLaunchModule,
 } from './provider-launch-module';
+import { publishBackgroundSessionActivity } from './background-session-activity';
 import { observeTerminalProviderSession } from './provider-session-observation';
 import { terminalManager } from './shared-terminal-manager';
 import type { ControlCliBridgeFactory } from '@/lib/control/cli-bridge';
@@ -25,6 +26,7 @@ function getSharedProviderLaunchModule(): ProviderLaunchModule {
     observeProviderSession: (options) => {
       observeTerminalProviderSession(options);
     },
+    observeBackgroundActivity: publishBackgroundSessionActivity,
     prepareControlCliBridge: async (context) => {
       return prepareSharedControlCliBridge(context);
     },

@@ -1156,6 +1156,53 @@ test('a WSL Claude background attach does not prepare a new plugin overlay', asy
   }
 });
 
+test('only a Claude background attach is followed through its daemon job, until it closes', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-background-activity-'));
+  const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  t.after(() => {
+    if (previousConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const providerSessionId = '772b268d-7979-4fe7-aecf-50985ccb652f';
+  fs.mkdirSync(path.join(home, 'jobs', '772b268d'), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, 'jobs', '772b268d', 'state.json'),
+    JSON.stringify({ sessionId: providerSessionId, tempo: 'active' }),
+  );
+  createTerminalSession('followed-background', 'claude-code', {
+    kind: 'terminal',
+    launched: true,
+    terminalProviderSessionId: providerSessionId,
+    terminalProviderSessionActivation: 'background',
+  });
+  createTerminalSession('unfollowed-foreground', 'claude-code');
+  const manager = createManager([]);
+  const reports: Array<{ terminalId: string; active: boolean }> = [];
+  const launcher = modules.createProviderLaunchModule({
+    terminalManager: manager,
+    // On a WSL host this is the environment that shares the server's filesystem.
+    resolveAgentEnvironment: async () => 'wsl',
+    observeBackgroundActivity: ({ terminalId, activity }) => {
+      reports.push({ terminalId, active: activity.active });
+    },
+  });
+  for (const sessionId of ['followed-background', 'unfollowed-foreground']) {
+    await launcher.launch({ sessionId, userId: 'provider-launch-user', mode: 'detached' });
+  }
+  for (let i = 0; i < 200 && reports.length === 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.deepEqual(reports[0], { terminalId: 'session-followed-background', active: true });
+  await manager.closeSession('followed-background', 'provider-launch-user');
+  const reported = reports.length;
+  await new Promise((resolve) => setTimeout(resolve, 1_300));
+  assert.equal(reports.length, reported);
+  assert.ok(reports.every((report) => report.terminalId === 'session-followed-background'));
+  await manager.closeSession('unfollowed-foreground', 'provider-launch-user');
+});
+
 test('a preparation timeout removes a Codex overlay that only lands after the gate gave up', async () => {
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
   const previousHome = process.env.HOME;
