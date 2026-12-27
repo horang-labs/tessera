@@ -17,6 +17,8 @@
  */
 
 import { tinykeys } from 'tinykeys';
+import { detectPlatform } from './format';
+import { bindWheelShortcuts, isWheelShortcut } from './wheel-shortcuts';
 
 export interface ShortcutOptions {
   /**
@@ -87,7 +89,12 @@ export class KeyboardManager {
 
     // Create new bindings
     const bindings: Record<string, (event: KeyboardEvent) => void> = {};
+    const wheelBindings = new Map<string, () => void>();
     this.handlers.forEach(({ handler, options }, shortcut) => {
+      if (isWheelShortcut(shortcut)) {
+        wheelBindings.set(shortcut, handler);
+        return;
+      }
       bindings[shortcut] = (event: KeyboardEvent) => {
         if (this.shouldIgnoreShortcut(event, options)) {
           return;
@@ -103,7 +110,14 @@ export class KeyboardManager {
     });
 
     if (typeof window !== 'undefined') {
-      this.unsubscribe = tinykeys(window, bindings);
+      const unbindKeys = tinykeys(window, bindings);
+      const unbindWheel = wheelBindings.size > 0
+        ? bindWheelShortcuts(wheelBindings, detectPlatform() === 'mac')
+        : null;
+      this.unsubscribe = () => {
+        unbindKeys();
+        unbindWheel?.();
+      };
     }
   }
 

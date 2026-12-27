@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatShortcut, detectPlatform, type Platform } from '@/lib/keyboard/format';
+import { hasWheelModifier, wheelKeyOf } from '@/lib/keyboard/wheel-shortcuts';
 import { useI18n } from '@/lib/i18n';
 import {
   settingsTelemetryClickAttributes,
@@ -16,19 +17,25 @@ export interface ShortcutInputProps {
   /** Override platform detection (tests). */
   platform?: Platform;
   className?: string;
+  /** Also record a modifier + mouse wheel. */
+  acceptsWheel?: boolean;
   telemetryControl?: SettingsTelemetryControl;
 }
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'OS']);
 
-function eventToShortcut(e: KeyboardEvent): string | null {
-  if (MODIFIER_KEYS.has(e.key)) return null;
-
+function modifierParts(e: KeyboardEvent | WheelEvent): string[] {
   const parts: string[] = [];
   if (e.metaKey || e.ctrlKey) parts.push('$mod');
   if (e.altKey)               parts.push('Alt');
   if (e.shiftKey)             parts.push('Shift');
+  return parts;
+}
 
+function eventToShortcut(e: KeyboardEvent): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null;
+
+  const parts = modifierParts(e);
   let main = e.key;
   if (main.length === 1) main = main.toLowerCase();
   parts.push(main);
@@ -41,6 +48,7 @@ export function ShortcutInput({
   onChange,
   platform,
   className,
+  acceptsWheel = false,
   telemetryControl,
 }: ShortcutInputProps) {
   const { t } = useI18n();
@@ -67,11 +75,24 @@ export function ShortcutInput({
       setEditing(false);
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, [editing, onChange]);
+    const onWheel = (e: WheelEvent) => {
+      const wheelKey = wheelKeyOf(e);
+      // A bare wheel keeps scrolling the settings page.
+      if (!wheelKey || !hasWheelModifier(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onChange([...modifierParts(e), wheelKey].join('+'));
+      setEditing(false);
+    };
+    if (acceptsWheel) window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      window.removeEventListener('wheel', onWheel, { capture: true });
+    };
+  }, [acceptsWheel, editing, onChange]);
 
   const display = editing
-    ? t('settings.shortcutInput.pressKey')
+    ? t(acceptsWheel ? 'settings.shortcutInput.pressKeyOrWheel' : 'settings.shortcutInput.pressKey')
     : (value ? formatShortcut(value, plat) : '—');
 
   return (

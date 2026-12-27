@@ -505,7 +505,7 @@ export const ja: I18nMessages = {
       placeholder: 'API キーを入力',
       help: '.env に GEMINI_API_KEY が設定されている場合は空のままで構いません',
     },
-    shortcutInput: { pressKey: 'キーを押してください...' },
+    shortcutInput: { pressKey: 'キーを押してください...', pressKeyOrWheel: 'キーまたは修飾キー+ホイール...' },
     shortcutConflict: {
       message: "このキーは '{{action}}' で使用中です。上書きしますか?",
       overwrite: '上書き',
@@ -892,6 +892,8 @@ export const ja: I18nMessages = {
     closeTab: 'タブを閉じる',
     prevTab: '前のタブに切り替え',
     nextTab: '次のタブに切り替え',
+    prevTabWheel: '前のタブに切り替え(ホイール)',
+    nextTabWheel: '次のタブに切り替え(ホイール)',
     toggleSidebar: 'サイドバー切替',
     toggleView: 'リスト/ボード表示切替',
     toggleTerminalView: 'PTYチャット/ターミナル表示切替',

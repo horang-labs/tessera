@@ -149,6 +149,8 @@ export const TabBar = memo(function TabBar() {
 
   // Scrollable container ref
   const containerRef = useRef<HTMLDivElement>(null);
+  // Set while the user has scrolled the strip away from the active tab.
+  const userScrolledRef = useRef(false);
   const [scrollState, setScrollState] = useState({
     canScrollLeft: false,
     canScrollRight: false,
@@ -204,6 +206,7 @@ export const TabBar = memo(function TabBar() {
   ): void {
     const container = containerRef.current;
     if (!container) return;
+    userScrolledRef.current = false;
 
     const tabElement = Array.from(
       container.querySelectorAll<HTMLElement>('[data-tab-id]'),
@@ -242,7 +245,12 @@ export const TabBar = memo(function TabBar() {
       scheduleUpdate();
 
       const resizeObserver =
-        typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleUpdate);
+        typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+          // The Git controls change width once a tab's status loads, which can
+          // push the tab just activated under the right arrow.
+          if (!userScrolledRef.current) revealTab(useTabStore.getState().activeTabId, 'instant');
+          scheduleUpdate();
+        });
       resizeObserver?.observe(container);
       container.addEventListener('scroll', scheduleUpdate, { passive: true });
       window.addEventListener('resize', scheduleUpdate);
@@ -254,7 +262,7 @@ export const TabBar = memo(function TabBar() {
         window.removeEventListener('resize', scheduleUpdate);
       };
     },
-    [updateScrollState],
+    [revealTab, updateScrollState],
   );
 
   useEffect(
@@ -361,12 +369,23 @@ export const TabBar = memo(function TabBar() {
   const handleScrollTabs = useCallback(function handleScrollTabs(direction: 'left' | 'right') {
     const container = containerRef.current;
     if (!container) return;
+    userScrolledRef.current = true;
 
     const distance = Math.max(TAB_SCROLL_MIN_STEP, Math.floor(container.clientWidth * 0.7));
     container.scrollBy({
       left: direction === 'left' ? -distance : distance,
       behavior: 'smooth',
     });
+  }, []);
+
+  // A plain mouse wheel only reports deltaY, which a horizontal strip ignores.
+  // Trackpad swipes and Shift+wheel already arrive as deltaX and scroll natively.
+  const handleTabWheel = useCallback(function handleTabWheel(e: React.WheelEvent<HTMLDivElement>) {
+    userScrolledRef.current = true;
+    if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    const container = e.currentTarget;
+    const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? container.clientWidth : 1;
+    container.scrollLeft += e.deltaY * unit;
   }, []);
 
   const handleTabActivate = useCallback(function handleTabActivate(tabId: string) {
@@ -587,8 +606,8 @@ export const TabBar = memo(function TabBar() {
       ) : (
         <div className="relative flex min-w-0 items-stretch">
           {/*
-            The scroll arrows are absolutely positioned over the strip (left-1/right-1,
-            w-6), so a tab parked flush against an edge has its close button covered
+            The scroll arrows are absolutely positioned over the strip (full height,
+            w-7), so a tab parked flush against an edge has its close button covered
             (BR-UI-024). revealTab keeps the active tab clear of both gutters;
             scroll-px-8 makes browser-initiated scrolls (focusing the rename input,
             say) respect the same margin.
@@ -600,6 +619,7 @@ export const TabBar = memo(function TabBar() {
             // horizontal scroller, so scrolled-off tabs otherwise subtract the
             // adjacent AppHeader drag region.
             className="electron-no-drag flex min-w-0 items-stretch overflow-x-auto scroll-px-8 scrollbar-none"
+            onWheel={handleTabWheel}
             data-testid="tab-bar-items"
           >
             {tabs.map((tab) => (
@@ -646,12 +666,12 @@ export const TabBar = memo(function TabBar() {
             <button
               {...telemetryClickAttributes('tab.scroll.previous', 'tab_bar')}
               type="button"
-              className="electron-no-drag absolute left-1 top-1/2 z-20 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border border-(--divider) bg-(--chat-header-bg) text-(--text-secondary) shadow-sm transition-colors hover:bg-(--sidebar-hover) hover:text-(--text-primary)"
+              className="electron-no-drag absolute inset-y-0 left-0 z-20 flex w-7 items-center justify-center bg-(--chat-header-bg) text-(--text-secondary) transition-colors hover:bg-(--sidebar-hover) hover:text-(--text-primary)"
               onClick={() => handleScrollTabs('left')}
               aria-label="Scroll tabs left"
               data-testid="tab-bar-scroll-left"
             >
-              <ChevronLeft size={14} strokeWidth={1.75} />
+              <ChevronLeft size={16} />
             </button>
           )}
 
@@ -659,12 +679,12 @@ export const TabBar = memo(function TabBar() {
             <button
               {...telemetryClickAttributes('tab.scroll.next', 'tab_bar')}
               type="button"
-              className="electron-no-drag absolute right-1 top-1/2 z-20 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border border-(--divider) bg-(--chat-header-bg) text-(--text-secondary) shadow-sm transition-colors hover:bg-(--sidebar-hover) hover:text-(--text-primary)"
+              className="electron-no-drag absolute inset-y-0 right-0 z-20 flex w-7 items-center justify-center bg-(--chat-header-bg) text-(--text-secondary) transition-colors hover:bg-(--sidebar-hover) hover:text-(--text-primary)"
               onClick={() => handleScrollTabs('right')}
               aria-label="Scroll tabs right"
               data-testid="tab-bar-scroll-right"
             >
-              <ChevronRight size={14} strokeWidth={1.75} />
+              <ChevronRight size={16} />
             </button>
           )}
         </div>
@@ -692,11 +712,11 @@ export const TabBar = memo(function TabBar() {
       <ShortcutTooltip id="new-tab" label={t('shortcut.newTab')}>
         <button
           className={cn(
-            'shrink-0 flex items-center justify-center w-9 h-9 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--sidebar-hover) transition-colors',
+            'shrink-0 flex items-center justify-center w-7 h-9 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--sidebar-hover) transition-colors',
             PHONE_TOUCH_TARGET,
-            isWindowsElectron && 'electron-no-drag w-[40px] h-[39px]',
-            isLinuxElectron && 'electron-no-drag w-[40px] h-[39px]',
-            isMacElectron && 'electron-no-drag w-10 h-10',
+            isWindowsElectron && 'electron-no-drag h-[39px]',
+            isLinuxElectron && 'electron-no-drag h-[39px]',
+            isMacElectron && 'electron-no-drag h-10',
             isCreateTabDragOver && 'bg-(--accent)/14 text-(--accent) shadow-[inset_0_-2px_0_var(--accent)]'
           )}
           onClick={handleAddTab}
@@ -726,9 +746,10 @@ export const TabBar = memo(function TabBar() {
           'electron-drag transition-colors',
           isPhoneViewport && !electronPlatform ? 'w-0 shrink-0' : 'flex-1',
           // A flex-1 item has a zero flex basis, so a crowded intrinsic-width tab
-          // strip can otherwise consume every remaining pixel. Keep a stable
-          // native hit target even when the tab list overflows.
-          electronPlatform && 'min-w-12',
+          // strip can otherwise consume every remaining pixel. The project header
+          // above the sidebar is the window's drag lane; with the sidebar
+          // collapsed it is gone, so keep a native hit target here.
+          electronPlatform && sidebarCollapsed && 'min-w-4',
           (isCreateTabDragOver || isEndZoneDragOver) && 'bg-(--accent)/10',
         )}
         onDragOver={handleEndZoneDragOver}
@@ -745,13 +766,13 @@ export const TabBar = memo(function TabBar() {
       ) : (
         <button
         className={cn(
-          'electron-no-drag shrink-0 flex items-center justify-center w-10 h-9 transition-colors border-l border-l-(--divider)',
+          'electron-no-drag shrink-0 flex items-center justify-center w-7 h-9 transition-colors',
           PHONE_TOUCH_TARGET,
           'text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--sidebar-hover)',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--accent)',
-          isWindowsElectron && 'w-[40px] h-[39px]',
-          isLinuxElectron && 'w-[40px] h-[39px]',
-          isMacElectron && 'electron-no-drag w-10 h-10',
+          isWindowsElectron && 'h-[39px]',
+          isLinuxElectron && 'h-[39px]',
+          isMacElectron && 'electron-no-drag h-10',
           gitPanelOpen
             ? 'bg-(--accent)/14 text-(--accent) shadow-[inset_0_-2px_0_var(--accent)]'
             : 'bg-[color-mix(in_srgb,var(--chat-header-bg)_78%,var(--sidebar-hover))]'

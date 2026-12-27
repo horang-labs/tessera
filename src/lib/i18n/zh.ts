@@ -505,7 +505,7 @@ export const zh: I18nMessages = {
       placeholder: '输入 API 密钥',
       help: '如果 .env 中已设置 GEMINI_API_KEY，可以留空',
     },
-    shortcutInput: { pressKey: '请按一个键...' },
+    shortcutInput: { pressKey: '请按一个键...', pressKeyOrWheel: '按下按键或修饰键+滚轮...' },
     shortcutConflict: {
       message: "此键已被 '{{action}}' 使用。要覆盖吗?",
       overwrite: '覆盖',
@@ -892,6 +892,8 @@ export const zh: I18nMessages = {
     closeTab: '关闭标签',
     prevTab: '切换到上一个标签',
     nextTab: '切换到下一个标签',
+    prevTabWheel: '切换到上一个标签(滚轮)',
+    nextTabWheel: '切换到下一个标签(滚轮)',
     toggleSidebar: '切换侧边栏',
     toggleView: '切换列表/看板视图',
     toggleTerminalView: '切换 PTY 聊天/终端视图',

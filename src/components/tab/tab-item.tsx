@@ -126,7 +126,7 @@ export function shouldDragTabPanelTree(tabData: TabPanelData | null | undefined)
 const tabItemVariants = cva(
   // base: always applied
   'relative flex h-[calc(100%+1px)] items-center select-none cursor-pointer' +
-    ' px-3 py-1.5 text-sm font-medium border-b-2 transition-colors duration-100' +
+    ' px-2 py-1.5 text-[13px] font-medium border-b-2 transition-colors duration-100' +
     ' border-r border-r-(--divider)',
   {
     variants: {
@@ -674,7 +674,7 @@ export const TabItem = memo(function TabItem({
       {/* Close button — always visible (BR-UI-024) */}
         <button
           data-telemetry-ignore="manual_capture"
-          className="ml-1.5 shrink-0 rounded hover:bg-(--sidebar-hover) p-0.5"
+          className="ml-0.5 shrink-0 rounded hover:bg-(--sidebar-hover) p-0.5"
           onMouseDown={handleCloseMouseDown}
           aria-label={t('chat.closeTab', { title: displayTitle })}
           data-testid="tab-item-close"

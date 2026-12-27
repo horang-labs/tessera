@@ -74,15 +74,15 @@ test('sidebar corner status indicators render enlarged sizes and offset', () => 
   const processing = renderStatusIndicator({ isProcessing: true });
   const running = renderStatusIndicator({ isRunning: true });
 
-  assert.match(awaiting, /h-\[0\.75rem\].*w-\[0\.75rem\]/);
-  assert.match(unread, /h-\[0\.6875rem\].*w-\[0\.6875rem\]/);
-  assert.match(processing, /h-\[0\.75rem\].*w-\[0\.75rem\]/);
-  assert.match(running, /h-\[0\.625rem\].*w-\[0\.625rem\]/);
+  assert.match(awaiting, /h-\[0\.5625rem\].*w-\[0\.5625rem\]/);
+  assert.match(unread, /h-\[0\.5rem\].*w-\[0\.5rem\]/);
+  assert.match(processing, /h-\[0\.5625rem\].*w-\[0\.5625rem\]/);
+  assert.match(running, /h-\[0\.4375rem\].*w-\[0\.4375rem\]/);
   assert.match(renderStatusIndicator({ isRunning: true }), /-top-1 -left-1/);
 
   for (const rootFontSize of [16, 20]) {
-    const expectedSpinnerSize = rootFontSize === 16 ? 12 : 15;
-    assert.equal(0.75 * rootFontSize, expectedSpinnerSize);
+    const expectedSpinnerSize = rootFontSize === 16 ? 9 : 11.25;
+    assert.equal(0.5625 * rootFontSize, expectedSpinnerSize);
   }
 });
 

@@ -9,7 +9,7 @@ export const TAB_STORE_KEY = 'tessera-tab-store' as const;
 export const LRU_LIMIT = 5;
 
 /** 탭 버튼 최소 너비(px) */
-export const TAB_MIN_WIDTH = 160;
+export const TAB_MIN_WIDTH = 112;
 
 /** 탭 버튼 최대 너비(px) */
 export const TAB_MAX_WIDTH = 280;

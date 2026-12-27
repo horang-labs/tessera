@@ -5,6 +5,8 @@ const ARROW_MAP: Record<string, string> = {
   ArrowLeft:  '←',
   ArrowUp:    '↑',
   ArrowDown:  '↓',
+  WheelUp:    'Wheel↑',
+  WheelDown:  'Wheel↓',
 };
 
 export function formatShortcut(key: string, platform: Platform): string {

@@ -276,7 +276,8 @@ test('direct Project Worktree Sessions keep their chat identity and desktop diff
     onDragOverItem: () => {},
   }));
 
-  assert.match(markup, /collection-chat-status-bubble-direct-session/);
+  // Without a workflow status the bubble would only take width from the title.
+  assert.doesNotMatch(markup, /collection-chat-status-bubble-direct-session/);
   assert.match(markup, /aria-label="More options"/);
   assert.match(markup, /<span class="[^"]*max-sm:hidden" title="\+1,400 −63\n12 files changed">/);
   assert.match(markup, /\+1\.4k/);
