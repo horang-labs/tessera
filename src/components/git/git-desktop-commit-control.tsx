@@ -86,7 +86,7 @@ export function GitWorkingTreeDiffStatButton({
       aria-label={accessibleLabel}
       title={accessibleLabel}
       data-testid="desktop-commit-diff-stat"
-      className="hidden h-full shrink-0 items-center gap-1.5 border-l border-(--divider) px-2.5 font-mono text-[11px] font-medium tabular-nums transition-colors hover:bg-(--sidebar-hover) xl:flex"
+      className="hidden h-full shrink-0 items-center gap-1 pl-1.5 pr-0.5 font-mono text-[11px] font-medium tabular-nums transition-colors hover:bg-(--sidebar-hover) xl:flex"
     >
       <span className="text-(--status-success-text)">
         +{formatCompactCount(stats.added)}{stats.addedLinesIncomplete ? "…" : ""}
@@ -134,7 +134,7 @@ function GitDesktopConflictControl({
         type="button"
         onClick={() => void controller.runPrimaryAction()}
         data-testid="desktop-conflict-primary"
-        className="flex h-full shrink-0 items-center gap-1.5 px-3 text-xs font-semibold text-(--status-warning-text) transition-colors hover:bg-(--sidebar-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--accent)"
+        className="flex h-full shrink-0 items-center gap-1 px-2 text-[11px] font-semibold text-(--status-warning-text) transition-colors hover:bg-(--sidebar-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--accent)"
       >
         <TriangleAlert className="h-3.5 w-3.5" />
         <span>{t("gitPanel.conflict.resolve")}</span>
@@ -147,7 +147,7 @@ function GitDesktopConflictControl({
         onRun={(id) => void controller.runMenuAction(id)}
         triggerTestId="desktop-conflict-menu-trigger"
         menuTestId="desktop-conflict-action-menu"
-        triggerClassName="h-full w-8 rounded-none border-0 border-l border-(--divider)"
+        triggerClassName="h-full w-6 rounded-none border-0 border-l border-(--divider)"
       />
     </div>
   );
@@ -253,7 +253,7 @@ function GitDesktopCommitControlView({
     <div
       ref={containerRef}
       data-testid="desktop-commit-control"
-      className="electron-no-drag hidden h-full shrink-0 items-center border-l border-(--divider) sm:flex"
+      className="electron-no-drag hidden h-full shrink-0 items-center sm:flex"
     >
       <button
         {...telemetryClickAttributes(
@@ -273,7 +273,7 @@ function GitDesktopCommitControlView({
         data-testid="desktop-commit-primary"
         data-git-action={controller.primaryAction.kind}
         className={cn(
-          'mx-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold shadow-sm ring-1 ring-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-wait disabled:opacity-60',
+          'ml-0.5 flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-semibold shadow-sm ring-1 ring-inset transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-wait disabled:opacity-60',
           gitPrimaryActionToneClassName(controller.primaryAction.kind),
           composerOpen && "bg-blue-500 dark:bg-blue-400",
         )}
@@ -326,7 +326,7 @@ function GitDesktopCommitControlView({
         triggerAriaLabel={t("gitPanel.commit.menuLabel", { worktree: worktreeName })}
         triggerTestId="desktop-commit-menu-trigger"
         menuTestId="desktop-commit-action-menu"
-        triggerClassName="h-full w-8 rounded-none border-0 border-l border-(--divider)"
+        triggerClassName="w-5 border-0"
       />
 
       {composerOpen && canOpenComposer && position && typeof document !== "undefined"

@@ -506,7 +506,7 @@ export const ko: I18nMessages = {
       help: '.env에 GEMINI_API_KEY가 설정되어 있으면 비워두셔도 됩니다',
     },
     shortcutInput: {
-      pressKey: '키를 누르세요...',
+      pressKey: '키를 누르세요...', pressKeyOrWheel: '키 또는 Alt 등 + 휠 입력...',
     },
     shortcutConflict: {
       message: "이 키는 '{{action}}'에 사용 중입니다. 덮어쓸까요?",
@@ -894,6 +894,8 @@ export const ko: I18nMessages = {
     closeTab: '탭 닫기',
     prevTab: '이전 탭으로 이동',
     nextTab: '다음 탭으로 이동',
+    prevTabWheel: '이전 탭으로 이동 (휠)',
+    nextTabWheel: '다음 탭으로 이동 (휠)',
     toggleSidebar: '사이드바 토글',
     toggleView: '리스트/보드 뷰 전환',
     toggleTerminalView: 'PTY 채팅/터미널 보기 전환',

@@ -6,6 +6,8 @@ export interface ShortcutDefinition {
   category: ShortcutCategory;
   /** i18n key for the action description. */
   descKey: string;
+  /** The settings input also records a modifier + mouse wheel, e.g. 'Alt+WheelUp'. */
+  acceptsWheel?: true;
 }
 
 export const SHORTCUT_REGISTRY = {
@@ -13,6 +15,8 @@ export const SHORTCUT_REGISTRY = {
   'close-tab':      { default: '$mod+Alt+w',          category: 'tab',   descKey: 'shortcut.closeTab' },
   'prev-tab':       { default: 'Control+Alt+Shift+PageUp',   category: 'tab', descKey: 'shortcut.prevTab' },
   'next-tab':       { default: 'Control+Alt+Shift+PageDown', category: 'tab', descKey: 'shortcut.nextTab' },
+  'prev-tab-wheel': { default: 'Alt+WheelUp',         category: 'tab',   descKey: 'shortcut.prevTabWheel', acceptsWheel: true },
+  'next-tab-wheel': { default: 'Alt+WheelDown',       category: 'tab',   descKey: 'shortcut.nextTabWheel', acceptsWheel: true },
   'toggle-sidebar': { default: '$mod+Alt+b',          category: 'view',  descKey: 'shortcut.toggleSidebar' },
   'toggle-view':    { default: '$mod+Alt+k',          category: 'view',  descKey: 'shortcut.toggleView' },
   'toggle-terminal-view': { default: '$mod+Alt+g',    category: 'view',  descKey: 'shortcut.toggleTerminalView' },

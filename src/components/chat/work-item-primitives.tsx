@@ -58,7 +58,7 @@ export function ItemStatusIndicator({
   /** PTY turns outrank stale unread state; GUI keeps its existing priority. */
   sessionKind?: UnifiedSession['kind'];
   placement: ItemStatusPlacement;
-  /** 'lg' opts into the enlarged dots the sidebar corner already uses. */
+  /** 'lg' draws the largest dots, for the tab bar, which scales them down. */
   size?: ItemStatusSize;
   surface: ItemSurface;
 }) {
@@ -70,6 +70,11 @@ export function ItemStatusIndicator({
 
   const isEnlarged =
     size === 'lg' || (surface === 'sidebar' && placement === 'corner');
+
+  /** The sidebar corner sits between the board's small dots and the tab bar's. */
+  const dotSize = (large: string, corner: string, small: string) => (
+    size === 'lg' ? large : isEnlarged ? corner : small
+  );
 
   const ringClass =
     placement === 'inline'
@@ -93,7 +98,7 @@ export function ItemStatusIndicator({
         className={cn(
           getPlacementClassName(placement, false, isEnlarged),
           ringClass,
-          isEnlarged ? 'h-[0.75rem] w-[0.75rem]' : 'h-[7px] w-[7px]',
+          dotSize('h-[0.75rem] w-[0.75rem]', 'h-[0.5625rem] w-[0.5625rem]', 'h-[7px] w-[7px]'),
           'rounded-full bg-[#facc15] attention-dot-blink',
         )}
       />
@@ -109,7 +114,7 @@ export function ItemStatusIndicator({
           getPlacementClassName(placement, false, isEnlarged),
           ringClass,
           // Same size as the unread dot it stands in for.
-          isEnlarged ? 'h-[0.6875rem] w-[0.6875rem]' : 'h-[6px] w-[6px]',
+          dotSize('h-[0.6875rem] w-[0.6875rem]', 'h-[0.5rem] w-[0.5rem]', 'h-[6px] w-[6px]'),
           'goal-ended goal-ended-unread',
           goal === 'failed' && 'goal-ended-failed',
         )}
@@ -127,8 +132,8 @@ export function ItemStatusIndicator({
           ringClass,
           // Same sizes as the working spinner and the unread dot.
           status === 'goal-processing'
-            ? isEnlarged ? 'h-[0.75rem] w-[0.75rem]' : 'h-[7px] w-[7px]'
-            : isEnlarged ? 'h-[0.6875rem] w-[0.6875rem]' : 'h-[6px] w-[6px]',
+            ? dotSize('h-[0.75rem] w-[0.75rem]', 'h-[0.5625rem] w-[0.5625rem]', 'h-[7px] w-[7px]')
+            : dotSize('h-[0.6875rem] w-[0.6875rem]', 'h-[0.5rem] w-[0.5rem]', 'h-[6px] w-[6px]'),
           status === 'goal-processing'
             ? 'goal-orbit'
             : cn('goal-target', goal === 'paused' && 'goal-target-paused'),
@@ -144,7 +149,7 @@ export function ItemStatusIndicator({
         className={cn(
           getPlacementClassName(placement, true, isEnlarged),
           ringClass,
-          isEnlarged ? 'h-[0.75rem] w-[0.75rem]' : 'h-[7px] w-[7px]',
+          dotSize('h-[0.75rem] w-[0.75rem]', 'h-[0.5625rem] w-[0.5625rem]', 'h-[7px] w-[7px]'),
           'animate-spin rounded-full',
           // 'lg' keeps the thicker ring the tab bar has always spun; the small
           // dots stay hairline because 2px would nearly fill a 7px circle.
@@ -163,7 +168,7 @@ export function ItemStatusIndicator({
         className={cn(
           getPlacementClassName(placement, false, isEnlarged),
           ringClass,
-          isEnlarged ? 'h-[0.6875rem] w-[0.6875rem]' : 'h-[6px] w-[6px]',
+          dotSize('h-[0.6875rem] w-[0.6875rem]', 'h-[0.5rem] w-[0.5rem]', 'h-[6px] w-[6px]'),
           'rounded-full bg-[#facc15]',
         )}
       />
@@ -176,7 +181,7 @@ export function ItemStatusIndicator({
       className={cn(
         getPlacementClassName(placement, false, isEnlarged),
         ringClass,
-        isEnlarged ? 'h-[0.625rem] w-[0.625rem]' : 'h-[5px] w-[5px]',
+        dotSize('h-[0.625rem] w-[0.625rem]', 'h-[0.4375rem] w-[0.4375rem]', 'h-[5px] w-[5px]'),
         'rounded-full bg-(--success)',
       )}
     />

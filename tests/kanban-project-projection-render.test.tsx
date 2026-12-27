@@ -102,3 +102,36 @@ test('selected Project Kanban renders each linked Session only through its Workt
   assert.equal((markup.match(/kanban-chat-bubble-/g) ?? []).length, 2);
   assert.equal((markup.match(/data-testid="kanban-card"/g) ?? []).length, 4);
 });
+
+test('Running filter lists only live sessions and keeps the Worktree hierarchy for a single one', () => {
+  const task: TaskEntity = {
+    ...sessionlessWorktree(),
+    title: 'Mixed Worktree',
+    sessions: ['stopped-a', 'live-b', 'stopped-c'].map((id, sortOrder) => ({
+      id,
+      originProjectId: 'project-c',
+      title: `row ${id}`,
+      lastModified: timestamp,
+      isRunning: id === 'live-b',
+      sortOrder,
+    })),
+  };
+  const render = (runningSessionsOnly: boolean) => renderToStaticMarkup(createElement(
+    KanbanTaskCard,
+    {
+      task,
+      runningSessionsOnly,
+      activeSessionId: null,
+      onSessionClick: () => {},
+      onSessionDoubleClick: () => {},
+    },
+  ));
+
+  const all = render(false);
+  for (const id of ['stopped-a', 'live-b', 'stopped-c']) assert.match(all, new RegExp(`row ${id}`));
+
+  const running = render(true);
+  assert.match(running, /Mixed Worktree/);
+  assert.match(running, /row live-b/);
+  assert.doesNotMatch(running, /row stopped-/);
+});

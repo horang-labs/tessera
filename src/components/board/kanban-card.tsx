@@ -586,6 +586,8 @@ export const KanbanChatCard = memo(function KanbanChatCard({
 // ============================================================
 
 interface KanbanTaskCardProps {
+  /** Hide stopped child rows while the board's Running filter is on. */
+  runningSessionsOnly?: boolean;
   task: TaskEntity;
   activeSessionId: string | null;
   dragEnabled?: boolean;
@@ -614,6 +616,7 @@ interface KanbanTaskCardProps {
 
 export const KanbanTaskCard = memo(function KanbanTaskCard({
   task,
+  runningSessionsOnly = false,
   activeSessionId,
   dragEnabled = true,
   isDragging: isDraggingProp,
@@ -644,7 +647,21 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const sessionCount = task.sessions.length;
   const isMultiSession = sessionCount > 1;
   const expanded = isMultiSession;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const taskSessionIds = task.sessions.map((s) => s.id);
+  // Live status from session store (same pattern as list view TaskItemRow)
+  const resolvedTaskSessions = useProjectViewSessions(taskSessionIds, task.projectViewId);
+  const resolvedTaskSessionsById = useMemo(
+    () => new Map(resolvedTaskSessions.map((session) => [session.id, session])),
+    [resolvedTaskSessions],
+  );
+  const runningSessions = task.sessions.filter((session) =>
+    resolveSessionRuntimePresentation(resolvedTaskSessionsById.get(session.id) ?? session).showRunning
+  );
+  const hasVisibleRuntimeSession = runningSessions.length > 0;
+  // Only the rows are filtered. The card stays grouped by the full session count,
+  // and reorder/archive/stop keep working on every session of the Worktree.
+  const listedSessions = runningSessionsOnly ? runningSessions : task.sessions;
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, listedSessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const taskTabState = useKanbanSessionTabState(task.sessions.map((session) => session.id));
   const visibleTaskTabState = useKanbanSessionTabState(visibleSessions.map((session) => session.id));
@@ -676,13 +693,6 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const storeDragging = useBoardStore((s) => s.draggingTaskId === task.id);
   const isDragging = isDraggingProp ?? storeDragging;
 
-  // Live status from session store (same pattern as list view TaskItemRow)
-  const taskSessionIds = task.sessions.map((s) => s.id);
-  const resolvedTaskSessions = useProjectViewSessions(taskSessionIds, task.projectViewId);
-  const resolvedTaskSessionsById = useMemo(
-    () => new Map(resolvedTaskSessions.map((session) => [session.id, session])),
-    [resolvedTaskSessions],
-  );
   const getLiveSession = useCallback((taskSession: TaskSession): UnifiedSession => {
     return toLinkedWorktreeSession(
       task,
@@ -690,13 +700,6 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
       resolvedTaskSessionsById.get(taskSession.id),
     );
   }, [resolvedTaskSessionsById, task]);
-  const hasVisibleRuntimeSession = taskSessionIds.some((id) => {
-    const snapshot = task.sessions.find((session) => session.id === id);
-    const session = resolvedTaskSessionsById.get(id) ?? snapshot;
-    return session
-      ? resolveSessionRuntimePresentation(session).showRunning
-      : false;
-  });
   const {
     hasProcessingSession,
     hasTerminalProcessingSession,
@@ -745,10 +748,13 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
           : null;
 
   const handleCardClick = useCallback((e: React.MouseEvent) => {
-    const primarySession = task.sessions[0];
-    if (!primarySession) return;
-    onSessionClick(getLiveSession(primarySession), e);
-  }, [task.sessions, getLiveSession, onSessionClick]);
+    // Modifier clicks select the card, whose selection identity is the primary
+    // session; a plain click opens the first session the card actually lists.
+    const isSelectionClick = e.metaKey || e.ctrlKey || e.shiftKey;
+    const targetSession = (isSelectionClick ? undefined : listedSessions[0]) ?? task.sessions[0];
+    if (!targetSession) return;
+    onSessionClick(getLiveSession(targetSession), e);
+  }, [task.sessions, listedSessions, getLiveSession, onSessionClick]);
 
   const handleCardDoubleClick = useCallback(() => {
     if (task.sessions.length === 1) {

@@ -2,7 +2,7 @@
 
 import { getSessionTabGroupState } from '@/lib/workspace-tabs/session-tab-state';
 import { useSessionTabState } from '@/hooks/use-session-tab-state';
-import { SessionTabLabel } from './session-tab-label';
+import { SidebarRowTitle } from './sidebar-row-title';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
@@ -89,13 +89,11 @@ import { resolveSessionRuntimePresentation } from '@/lib/session/session-runtime
 import {
   SIDEBAR_TREE_CHEVRON,
   SIDEBAR_TREE_CHILD_INDENT,
-  SIDEBAR_TREE_FIRST_LINE_BOX,
   SIDEBAR_TREE_FIRST_LINE_SLOT,
   SIDEBAR_TREE_INDENT_GUIDE,
   SIDEBAR_TREE_LEADING_SLOT,
   SIDEBAR_TREE_ROW_GUTTER,
   SIDEBAR_TREE_ROW_SPACING,
-  SIDEBAR_TREE_TITLE_CLAMP,
   SIDEBAR_TREE_TWISTIE_SLOT,
 } from './sidebar-tree-layout';
 import type { AgentExecutionMode } from '@/lib/session/agent-execution-mode';
@@ -730,7 +728,12 @@ function SubSessionRow({
           )}
         />
       )}
-      <span aria-hidden className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)} />
+      {/* Leaf rows have no chevron, so the star takes its slot instead of title width. */}
+      <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
+        {isFavorite && (
+          <SessionFavoriteMark testId={`collection-subsession-favorite-mark-${sess.id}`} />
+        )}
+      </span>
       {showProviderIcons ? (
         <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           <ProviderLogoMark
@@ -776,24 +779,12 @@ function SubSessionRow({
           className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] text-(--sidebar-text-active) outline-none"
         />
       ) : (
-        hasGoalTicker ? (
-          // The title keeps its own width; the goal text takes the room left,
-          // or its own line under the title when that room is too narrow.
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'} className={cn('session-tab-title goal-title min-w-0 flex-initial', SIDEBAR_TREE_TITLE_CLAMP)}>{sess.title}</span>
-            <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />
-          </span>
-        ) : (
-          <span data-session-tab-current={tabState === 'current'} className={cn('session-tab-title min-w-0 flex-1', SIDEBAR_TREE_TITLE_CLAMP)}>{sess.title}</span>
-        )
-      )}
-
-      {!isRenaming && <SessionTabLabel state={tabState} />}
-
-      {!isRenaming && isFavorite && (
-        <span className={cn('flex shrink-0 items-center px-0.5', SIDEBAR_TREE_FIRST_LINE_BOX)}>
-          <SessionFavoriteMark testId={`collection-subsession-favorite-mark-${sess.id}`} />
-        </span>
+        <SidebarRowTitle
+          title={sess.title}
+          tabState={tabState}
+          className={hasGoalTicker ? 'goal-title' : undefined}
+          ticker={hasGoalTicker && <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />}
+        />
       )}
 
       {!isRenaming && (
@@ -1255,6 +1246,9 @@ export function TaskItemRow({
               <ChevronRight className={cn(SIDEBAR_TREE_CHEVRON, isExpanded && 'rotate-90')} />
             </button>
           )}
+          {!isExpandable && isFavorite && (
+            <SessionFavoriteMark testId={`collection-task-favorite-mark-${task.id}`} />
+          )}
         </span>
         {/* Pending, preparation, and ready states share one slot so the title stays put. */}
         <span className={cn(SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
@@ -1301,59 +1295,38 @@ export function TaskItemRow({
           ) : null}
         </span>
 
-        <div className="min-w-0 flex-1">
-          {isRenaming ? (
-            <InlineRenameInput
-              telemetrySurface="workspace_list"
-              inputRef={renameInputRef}
-              value={renameValue}
-              onValueChange={setRenameValue}
-              onConfirm={confirmRename}
-              onCancel={cancelRename}
-              className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
-            />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'}
-              className={cn(
-                'session-tab-title min-w-0 flex-initial text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
-                SIDEBAR_TREE_TITLE_CLAMP,
-                isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title'
-              )}
-              style={
-                isGeneratingTitle || isPending
-                  ? getTitleGeneratingStyle(task.id)
-                  : undefined
-              }
-            >
-              {task.title}
-            </span>
-            <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />
-            <ItemProjectLabel label={projectLabel} testId={`collection-task-project-${task.id}`} />
-            </span>
-          )}
-        </div>
-
-        {!isRenaming && <SessionTabLabel state={tabState} grouped={isExpanded} />}
-
-        {/* Diff stats + worktree mark grouped tight on the trailing edge: a
-            single gap to the title, minimal internal spacing, so the title keeps
-            as much width as possible. Worktree stays pinned last so it never
-            shifts when the diff appears or changes digit count. */}
-        {!isRenaming && (
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
-              SIDEBAR_TREE_FIRST_LINE_BOX,
-              isHovered ? 'opacity-0' : 'opacity-100',
+        {isRenaming ? (
+          <InlineRenameInput
+            telemetrySurface="workspace_list"
+            inputRef={renameInputRef}
+            value={renameValue}
+            onValueChange={setRenameValue}
+            onConfirm={confirmRename}
+            onCancel={cancelRename}
+            className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
+          />
+        ) : (
+          <SidebarRowTitle
+            title={task.title}
+            tabState={tabState}
+            grouped={isExpanded}
+            className={cn(isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title')}
+            style={isGeneratingTitle || isPending ? getTitleGeneratingStyle(task.id) : undefined}
+            ticker={hasActiveGoal && <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />}
+            trailing={(
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-1 transition-opacity duration-150',
+                  isHovered ? 'opacity-0' : 'opacity-100',
+                )}
+              >
+                <DiffStatsBadge stats={task.diffStats} className="gap-0.5 text-[0.625rem] max-sm:hidden" />
+                {showProviderIcons && renderWorktreeMark(false)}
+              </span>
             )}
           >
-            {isFavorite && (
-              <SessionFavoriteMark testId={`collection-task-favorite-mark-${task.id}`} />
-            )}
-            <DiffStatsBadge stats={task.diffStats} className="max-sm:hidden" />
-            {showProviderIcons && renderWorktreeMark(false)}
-          </span>
+            <ItemProjectLabel label={projectLabel} testId={`collection-task-project-${task.id}`} />
+          </SidebarRowTitle>
         )}
 
         <div
@@ -1579,7 +1552,8 @@ export function ChatItemRow({
   // Desktop shows Git stats for chats backed by a changed worktree. Phone keeps
   // that badge hidden so the always-visible overflow action has enough room.
   const showTrailingDiff = !!session.diffStats && session.diffStats.changedFiles > 0;
-  const showTrailingBubble = showProviderIcons;
+  // An uncolored bubble says nothing the row does not, so only a workflow status earns the width.
+  const showTrailingBubble = showProviderIcons && Boolean(workflowColor && workflowIconFill);
   const hasCanonicalUnread = useProjectViewSessionUnread(session.id);
   const hasUnread = !isActive && hasCanonicalUnread;
   const isFavorite = Boolean(liveSession ? liveSession.favoritedAt : session.favoritedAt);
@@ -1674,7 +1648,11 @@ export function ChatItemRow({
         data-item-id={session.id}
         data-testid={`collection-chat-${session.id}`}
       >
-        <span aria-hidden className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)} />
+        <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
+          {isFavorite && (
+            <SessionFavoriteMark testId={`collection-chat-favorite-mark-${session.id}`} />
+          )}
+        </span>
         <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {showProviderIcons ? (
             <ProviderLogoMark
@@ -1710,72 +1688,45 @@ export function ChatItemRow({
           />
         </span>
 
-        <div className="min-w-0 flex-1">
-          {isRenaming ? (
-            <InlineRenameInput
-              telemetrySurface="workspace_list"
-              inputRef={renameInputRef}
-              value={renameValue}
-              onValueChange={setRenameValue}
-              onConfirm={confirmRename}
-              onCancel={cancelRename}
-              className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
-            />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'}
-              className={cn(
-                'session-tab-title min-w-0 flex-initial text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
-                SIDEBAR_TREE_TITLE_CLAMP,
-                isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title'
-              )}
-              style={
-                isGeneratingTitle
-                  ? getTitleGeneratingStyle(session.id)
-                  : undefined
-              }
-            >
-              {session.title}
-            </span>
-            <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />
-            <ItemProjectLabel label={projectLabel} testId={`collection-chat-project-${session.id}`} />
-            </span>
-          )}
-        </div>
-
-        {!isRenaming && <SessionTabLabel state={tabState} />}
-
-        {/* Desktop retains the worktree diff. When a provider logo occupies the
-            leading slot, keep chat identity on the trailing edge as well. */}
-        {!isRenaming && (showTrailingDiff || showTrailingBubble || isFavorite) && (
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
-              SIDEBAR_TREE_FIRST_LINE_BOX,
-              'max-sm:opacity-100',
-              isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
+        {isRenaming ? (
+          <InlineRenameInput
+            telemetrySurface="workspace_list"
+            inputRef={renameInputRef}
+            value={renameValue}
+            onValueChange={setRenameValue}
+            onConfirm={confirmRename}
+            onCancel={cancelRename}
+            className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
+          />
+        ) : (
+          <SidebarRowTitle
+            title={session.title}
+            tabState={tabState}
+            className={cn(isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title')}
+            style={isGeneratingTitle ? getTitleGeneratingStyle(session.id) : undefined}
+            ticker={hasActiveGoal && <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />}
+            trailing={(showTrailingDiff || showTrailingBubble) && (
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-1 transition-opacity duration-150',
+                  'max-sm:opacity-100',
+                  isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
+                )}
+              >
+                <DiffStatsBadge stats={session.diffStats} className="gap-0.5 text-[0.625rem] max-sm:hidden" />
+                {showTrailingBubble && workflowColor && workflowIconFill && (
+                  <WorkflowMessageSquareIcon
+                    className="h-3.5 w-3.5 opacity-95"
+                    style={{ color: workflowColor }}
+                    fillColor={workflowIconFill}
+                    testId={`collection-chat-status-bubble-${session.id}`}
+                  />
+                )}
+              </span>
             )}
           >
-            {isFavorite && (
-              <SessionFavoriteMark testId={`collection-chat-favorite-mark-${session.id}`} />
-            )}
-            <DiffStatsBadge stats={session.diffStats} className="max-sm:hidden" />
-            {showTrailingBubble && (
-              workflowColor && workflowIconFill ? (
-                <WorkflowMessageSquareIcon
-                  className="h-3.5 w-3.5 opacity-95"
-                  style={{ color: workflowColor }}
-                  fillColor={workflowIconFill}
-                  testId={`collection-chat-status-bubble-${session.id}`}
-                />
-              ) : (
-                <MessageSquare
-                  className="h-3.5 w-3.5 text-(--text-secondary) opacity-80"
-                  data-testid={`collection-chat-status-bubble-${session.id}`}
-                />
-              )
-            )}
-          </span>
+            <ItemProjectLabel label={projectLabel} testId={`collection-chat-project-${session.id}`} />
+          </SidebarRowTitle>
         )}
 
         <div
