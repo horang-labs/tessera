@@ -505,7 +505,7 @@ export const en: I18nMessages = {
       placeholder: 'Enter your API key',
       help: 'Leave empty if GEMINI_API_KEY is set in .env',
     },
-    shortcutInput: { pressKey: 'Press a key...' },
+    shortcutInput: { pressKey: 'Press a key...', pressKeyOrWheel: 'Press keys or modifier + wheel...' },
     shortcutConflict: {
       message: "This key is in use by '{{action}}'. Overwrite?",
       overwrite: 'Overwrite',
@@ -892,6 +892,8 @@ export const en: I18nMessages = {
     closeTab: 'Close Tab',
     prevTab: 'Switch to Previous Tab',
     nextTab: 'Switch to Next Tab',
+    prevTabWheel: 'Switch to Previous Tab (Wheel)',
+    nextTabWheel: 'Switch to Next Tab (Wheel)',
     toggleSidebar: 'Toggle Sidebar',
     toggleView: 'Toggle List / Board View',
     toggleTerminalView: 'Toggle PTY Chat / Terminal View',

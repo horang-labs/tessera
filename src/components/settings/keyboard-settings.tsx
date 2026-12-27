@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useI18n } from '@/lib/i18n';
-import { SHORTCUT_REGISTRY, SHORTCUT_IDS, type ShortcutId, type ShortcutCategory } from '@/lib/keyboard/registry';
+import { SHORTCUT_REGISTRY, SHORTCUT_IDS, type ShortcutId, type ShortcutCategory, type ShortcutDefinition } from '@/lib/keyboard/registry';
 import { getEffectiveShortcut } from '@/lib/keyboard/effective';
 import { formatShortcut, detectPlatform } from '@/lib/keyboard/format';
 import { isBrowserConflict } from '@/lib/keyboard/conflicts';
@@ -113,7 +113,7 @@ export default function KeyboardSettings() {
           </h4>
           <div className="space-y-2">
             {grouped[cat].map((id) => {
-              const def = SHORTCUT_REGISTRY[id];
+              const def: ShortcutDefinition = SHORTCUT_REGISTRY[id];
               const key = getEffectiveShortcut(id, overrides);
               const conflict = isWebMode && key !== null && isBrowserConflict(key);
               return (
@@ -137,6 +137,7 @@ export default function KeyboardSettings() {
                     telemetryControl="settings.keyboard.shortcut_edit"
                     value={key ?? ''}
                     platform={platform}
+                    acceptsWheel={def.acceptsWheel}
                     onChange={(v) => handleChange(id, v)}
                   />
                   <button

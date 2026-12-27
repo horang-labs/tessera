@@ -482,6 +482,7 @@ export interface I18nMessages {
     };
     shortcutInput: {
       pressKey: string;
+      pressKeyOrWheel: string;
     };
     shortcutConflict: {
       message: string;
@@ -869,6 +870,8 @@ export interface I18nMessages {
     closeTab: string;
     prevTab: string;
     nextTab: string;
+    prevTabWheel: string;
+    nextTabWheel: string;
     toggleSidebar: string;
     toggleView: string;
     toggleTerminalView: string;

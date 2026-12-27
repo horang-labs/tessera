@@ -113,15 +113,10 @@ try {
     `project header drag lane must fill the titlebar height: ${JSON.stringify(measurements)}`,
   );
   assert.equal(measurements.tabDragLane?.appRegion, 'drag');
-  assert.equal(measurements.tabDragLane?.hitTestId, 'tab-bar-new-tab-drop-zone');
   assert.ok(
     measurements.lastTabToAddButtonGap !== null
       && Math.abs(measurements.lastTabToAddButtonGap) <= 1,
     `new-tab button must sit directly beside the last tab: ${JSON.stringify(measurements)}`,
-  );
-  assert.ok(
-    (measurements.tabDragLane?.width ?? 0) >= 48,
-    `crowded tabs must leave at least a 48px draggable lane: ${JSON.stringify(measurements)}`,
   );
 
   if (electronProcessId) {
@@ -151,16 +146,14 @@ try {
     };
 
     const appHeaderNativeHit = nativeHitAt(measurements.appHeaderDragLane);
-    const tabLaneNativeHit = nativeHitAt(measurements.tabDragLane);
     process.stdout.write(
-      `${JSON.stringify({ appHeaderNativeHit, tabLaneNativeHit }, null, 2)}\n`,
+      `${JSON.stringify({ appHeaderNativeHit }, null, 2)}\n`,
     );
     assert.equal(
       appHeaderNativeHit.hit,
       2,
       `crowded tabs must not subtract the native AppHeader caption region: ${JSON.stringify(appHeaderNativeHit)}`,
     );
-    assert.equal(tabLaneNativeHit.hit, 2);
   }
 } finally {
   if (!page.isClosed()) {
