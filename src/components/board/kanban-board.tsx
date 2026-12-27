@@ -1168,6 +1168,7 @@ export const KanbanBoard = memo(function KanbanBoard() {
                   quickCreateTarget?.column === status ? quickCreateTarget.projectId : null
                 }
                 interactionMode={columnInteractionMode}
+                runningSessionsOnly={isKanbanRunningFilterActive}
                 onToggleQuickCreate={handleToggleQuickCreate}
                 onCloseQuickCreate={handleCloseQuickCreate}
                 onSessionClick={handleChatClick}

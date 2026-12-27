@@ -376,6 +376,8 @@ interface KanbanWorkflowColumnProps {
   activeSessionId: string | null;
   quickCreateProjectId: string | null;
   interactionMode: KanbanColumnInteractionMode;
+  /** Running filter: Worktree cards list only their live sessions. */
+  runningSessionsOnly: boolean;
   onToggleQuickCreate: (column: KanbanQuickCreateColumn, projectId: string) => void;
   onCloseQuickCreate: () => void;
   onSessionClick: (session: UnifiedSession, event?: React.MouseEvent) => void;
@@ -413,6 +415,7 @@ export const KanbanWorkflowColumn = memo(function KanbanWorkflowColumn({
   activeSessionId,
   quickCreateProjectId,
   interactionMode,
+  runningSessionsOnly,
   onToggleQuickCreate,
   onCloseQuickCreate,
   onSessionClick,
@@ -872,6 +875,7 @@ export const KanbanWorkflowColumn = memo(function KanbanWorkflowColumn({
                   <KanbanTaskCard
                     key={task.id}
                     task={task}
+                    runningSessionsOnly={runningSessionsOnly}
                     activeSessionId={activeSessionId}
                     dropIndicatorBefore={dropIndicator?.targetSessionId === task.id && dropIndicator.position === 'before'}
                     dropIndicatorAfter={dropIndicator?.targetSessionId === task.id && dropIndicator.position === 'after'}
