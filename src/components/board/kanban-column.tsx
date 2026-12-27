@@ -47,6 +47,7 @@ function KanbanQuickCreateButton({
   onToggle,
   onClose,
   testId,
+  projectRow,
 }: {
   project: ProjectGroup | null;
   column: KanbanQuickCreateColumn;
@@ -56,10 +57,13 @@ function KanbanQuickCreateButton({
   onToggle: (column: KanbanQuickCreateColumn, projectId: string) => void;
   onClose: () => void;
   testId: string;
+  /** Turns the whole project header row into the button instead of a lone icon. */
+  projectRow?: { count: number };
 }) {
   const { t } = useI18n();
   const addMenuRef = useRef<HTMLDivElement>(null);
   const isChatColumn = column === 'chat';
+  const createLabel = isChatColumn ? t('task.newChat.label') : t('task.newChat.newTask');
   // Peek 모드에서는 새로 만든 세션도 즉시 Peek로 열어준다 — 그러지 않으면
   // 카드만 생기고 사용자는 방금 만든 세션을 다시 클릭해야 한다.
   const handleSessionCreated = useCallback((sessionId: string) => {
@@ -70,7 +74,7 @@ function KanbanQuickCreateButton({
   return (
     <div
       ref={addMenuRef}
-      className="relative shrink-0"
+      className={cn('relative', projectRow ? 'min-w-0 flex-1' : 'shrink-0')}
       onMouseDown={(event) => event.stopPropagation()}
     >
       <button
@@ -83,16 +87,42 @@ function KanbanQuickCreateButton({
           if (project) onToggle(column, project.encodedDir);
         }}
         className={cn(
-          'flex h-5 w-5 items-center justify-center rounded-[5px]',
-          'border-none bg-transparent transition-all',
-          'text-(--text-muted) hover:text-(--accent-light)',
+          'group/create flex items-center border-none transition-colors',
+          projectRow
+            ? 'h-7 w-full gap-1.5 rounded-md px-1 text-left'
+            : 'h-7 w-7 justify-center rounded-md',
+          isOpen
+            ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-(--accent-light)'
+            : 'bg-transparent text-(--text-muted) hover:text-(--accent-light)',
           'hover:bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]',
           'cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-(--text-muted)',
         )}
-        aria-label={isChatColumn ? t('task.newChat.label') : t('task.newChat.newTask')}
+        aria-label={projectRow && project ? `${project.displayName}: ${createLabel}` : createLabel}
+        aria-expanded={isOpen}
         data-testid={testId}
       >
-        <Plus className="h-3.5 w-3.5" />
+        {projectRow && project ? (
+          <>
+            <PortfolioProjectLabel project={project} count={projectRow.count} />
+            <span
+              className={cn(
+                'shrink-0 text-[0.625rem] font-medium',
+                !isOpen && 'hidden group-hover/create:inline group-focus-visible/create:inline',
+              )}
+            >
+              {createLabel}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 text-[0.625rem] tabular-nums',
+                isOpen ? 'hidden' : 'group-hover/create:hidden group-focus-visible/create:hidden',
+              )}
+            >
+              {projectRow.count}
+            </span>
+          </>
+        ) : null}
+        <Plus className="h-4 w-4 shrink-0" />
       </button>
       {isOpen && project && (
         <CollectionQuickCreateSheet
@@ -111,6 +141,21 @@ function KanbanQuickCreateButton({
         />
       )}
     </div>
+  );
+}
+
+function PortfolioProjectLabel({ project, count }: { project: ProjectGroup; count: number }) {
+  return (
+    <>
+      <span
+        className={cn('h-2.5 w-2.5 shrink-0 rounded-full', count === 0 && 'invisible')}
+        style={{ backgroundColor: getProjectColor(project.displayName) }}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 truncate text-[0.6875rem] font-semibold text-(--text-secondary)">
+        {project.displayName}
+      </span>
+    </>
   );
 }
 
@@ -137,18 +182,9 @@ function PortfolioProjectHeader({
 }) {
   return (
     <div
-      className="sticky top-0 z-10 -mx-0.5 flex cursor-default items-center gap-1.5 bg-(--board-bg) px-1 py-0"
+      className="sticky top-0 z-10 -mx-0.5 flex cursor-default items-center bg-(--board-bg)"
       data-testid={`kanban-project-group-${project.encodedDir}`}
     >
-      <span
-        className={cn('h-2.5 w-2.5 shrink-0 rounded-full', count === 0 && 'invisible')}
-        style={{ backgroundColor: getProjectColor(project.displayName) }}
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1 truncate text-[0.6875rem] font-semibold text-(--text-secondary)">
-        {project.displayName}
-      </span>
-      <span className="text-[0.625rem] tabular-nums text-(--text-muted)">{count}</span>
       {interactionMode === 'editable' ? (
         <KanbanQuickCreateButton
           project={project}
@@ -159,8 +195,14 @@ function PortfolioProjectHeader({
           onToggle={onToggleQuickCreate}
           onClose={onCloseQuickCreate}
           testId={`kanban-project-add-${column}-${project.encodedDir}`}
+          projectRow={{ count }}
         />
-      ) : null}
+      ) : (
+        <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1">
+          <PortfolioProjectLabel project={project} count={count} />
+          <span className="text-[0.625rem] tabular-nums text-(--text-muted)">{count}</span>
+        </div>
+      )}
     </div>
   );
 }
