@@ -467,6 +467,17 @@ export function CollectionQuickCreateSheet({
     void handleCreateChat();
   }, [executionModeInputName, handleCreateChat, handleCreateTask, isTaskExpanded, submittingMode]);
 
+  // A sheet that can only create one kind needs no choice first, so its header —
+  // the part next to the control that opened it — carries the submit as well.
+  // The footer button sits a full sheet height away from the pointer.
+  const headerSubmitMode = isContinuation || canCreateChat === canCreateTask
+    ? null
+    : canCreateTask ? 'task' : 'chat';
+  const canHeaderSubmit = submittingMode === null
+    && Boolean(selectedProvider)
+    && isSelectedExecutionModeSupported
+    && (headerSubmitMode === 'task' ? Boolean(worktreeSourceForCreate) : canSubmitLocation);
+
   const sheetContainerClassName = useAnchoredPortal
     ? cn(
         // 17rem is a desktop width beside a sidebar, and it is `rem`, so at the
@@ -516,6 +527,20 @@ export function CollectionQuickCreateSheet({
               : selectedCollection?.label ?? t('task.creation.noCollection')}
           </p>
         </div>
+        {headerSubmitMode && (
+          <button
+            {...telemetryClickAttributes(headerSubmitMode === 'task' ? 'creation.submit.task' : 'creation.submit.chat', 'collection_create')}
+            type="button"
+            onClick={() => void (headerSubmitMode === 'task' ? handleCreateTask() : handleCreateChat())}
+            disabled={!canHeaderSubmit}
+            className="ml-auto shrink-0 rounded-md bg-(--accent) px-2.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-60"
+            data-testid={`collection-quick-submit-${resolvedScopeId}`}
+          >
+            {submittingMode !== null
+              ? t('task.creation.creating')
+              : t(headerSubmitMode === 'task' ? 'task.creation.submit' : 'chat.newSession')}
+          </button>
+        )}
         <button
           {...telemetryClickAttributes('creation.sheet.close', 'collection_create')}
           type="button"

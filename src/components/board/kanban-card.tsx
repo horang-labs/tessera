@@ -5,7 +5,7 @@ import type React from 'react';
 import { GitBranch, MessageSquare, Plus, Tag } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getSessionTabGroupState } from '@/lib/workspace-tabs/session-tab-state';
-import { useSessionTabState } from '@/hooks/use-session-tab-state';
+import { useKanbanSessionTabState } from '@/hooks/use-session-tab-state';
 import { SessionTabLabel } from '@/components/chat/session-tab-label';
 import { useI18n } from '@/lib/i18n';
 import { getTitleGeneratingStyle } from '@/lib/title-generating-style';
@@ -177,7 +177,7 @@ export const KanbanChatCard = memo(function KanbanChatCard({
   const { t } = useI18n();
   const currentProjectCollections = useCollectionStore((state) => state.collections);
   const collections = scopedCollections ?? currentProjectCollections;
-  const tabState = useSessionTabState(session.id);
+  const tabState = useKanbanSessionTabState(session.id);
   const isSelected = useSelectionStore((s) => s.selectedIds.has(session.id));
   const showProviderIcons = useSettingsStore((s) => s.settings.showProviderIcons);
   const isProcessing = useIsSessionProcessing(session.id, session.kind);
@@ -663,8 +663,8 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const listedSessions = runningSessionsOnly ? runningSessions : task.sessions;
   const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, listedSessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
-  const taskTabState = useSessionTabState(task.sessions.map((session) => session.id));
-  const visibleTaskTabState = useSessionTabState(visibleSessions.map((session) => session.id));
+  const taskTabState = useKanbanSessionTabState(task.sessions.map((session) => session.id));
+  const visibleTaskTabState = useKanbanSessionTabState(visibleSessions.map((session) => session.id));
   const tabState = getSessionTabGroupState(taskTabState, visibleTaskTabState, expanded);
   const isActive = tabState === 'current';
   const primarySessionId = task.sessions[0]?.id;
@@ -1311,7 +1311,7 @@ function KanbanSubSessionItem({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const isProcessing = useIsSessionProcessing(session.id, session.kind);
   const goalIndicator = useTerminalGoalIndicator(session.id);
-  const tabState = useSessionTabState(session.id);
+  const tabState = useKanbanSessionTabState(session.id);
   const isSelected = useSelectionStore((s) => s.selectedIds.has(session.id));
   const showProviderIcons = useSettingsStore((s) => s.settings.showProviderIcons);
   const liveSession = useProjectViewSession(session.id);
