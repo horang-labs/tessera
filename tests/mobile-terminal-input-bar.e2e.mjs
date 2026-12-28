@@ -135,6 +135,21 @@ async function testTheBarIsPresentAtAPhoneViewport(browserInstance, origin) {
     await openRepro(page, origin);
     await page.getByTestId('terminal-input-bar').waitFor({ timeout: 30_000 });
 
+    // Folded by default, and the handle both raises and lowers it.
+    const toggle = page.getByTestId('terminal-input-bar-toggle');
+    const controls = page.getByTestId('terminal-input-bar-controls');
+    const terminalHeight = async () => (await page.locator('.xterm-screen').boundingBox()).height;
+    const openHeight = await terminalHeight();
+    await page.getByTestId('terminal-input-bar-textarea').fill('draft');
+    await toggle.tap();
+    await controls.waitFor({ state: 'hidden' });
+    await page.waitForTimeout(500);
+    assert.ok(await terminalHeight() > openHeight, 'folding must give its rows to the terminal');
+    await toggle.tap();
+    await controls.waitFor({ state: 'visible' });
+    assert.equal(await page.getByTestId('terminal-input-bar-textarea').inputValue(), 'draft');
+    await page.getByTestId('terminal-input-bar-textarea').fill('');
+
     const barBox = await page.getByTestId('terminal-input-bar').boundingBox();
     assert.ok(barBox, 'the bar should be measurable at a Phone viewport');
     assert.ok(
@@ -501,6 +516,13 @@ async function openRepro(page, origin) {
     timeout: 60_000,
   });
   await page.getByTestId('terminal-panel').waitFor({ timeout: 60_000 });
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    const controls = page.getByTestId('terminal-input-bar-controls');
+    await controls.waitFor({ state: 'attached', timeout: 30_000 });
+    assert.equal(await controls.isVisible(), false, 'the bar must start folded');
+    await page.getByTestId('terminal-input-bar-toggle').tap();
+    await controls.waitFor({ state: 'visible' });
+  }
   // The `agentation` feedback toolbar is a development-only tool the layout mounts, not
   // part of the product, and at 360px it parks itself over the bar's send button. Hiding
   // it keeps this test measuring Tessera rather than the tooling around it.

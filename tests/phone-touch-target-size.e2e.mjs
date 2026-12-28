@@ -430,6 +430,9 @@ async function openSession(page) {
  */
 async function measureInputBar(page) {
   await page.getByTestId('terminal-input-bar').waitFor({ state: 'visible', timeout: 30_000 });
+  if (!await page.getByTestId('terminal-input-bar-controls').first().isVisible()) {
+    await page.getByTestId('terminal-input-bar-toggle').first().click();
+  }
   const boxes = {};
   for (const control of INPUT_BAR_CONTROLS) {
     const locator = page.getByTestId(control.testId).first();

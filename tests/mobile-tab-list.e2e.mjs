@@ -163,7 +163,7 @@ async function testPhoneReplacesTheStripWithOneControl(browserInstance, origin) 
     );
 
     const label = await trigger.evaluate((element) => {
-      const span = element.querySelector('span');
+      const span = element.querySelector('[data-testid="tab-list-trigger-label"]');
       return span ? { clientWidth: span.clientWidth, scrollWidth: span.scrollWidth } : null;
     });
     assert.ok(label, 'the control should carry a label element');
