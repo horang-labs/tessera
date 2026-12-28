@@ -60,4 +60,4 @@ export type ParsedMessageSideEffect =
     }
   | { type: 'update_provider_state'; providerState: Record<string, unknown> }
   | { type: 'store_commands'; commands: CliCommandInfo[] }
-  | { type: 'auto_generate_title' };
+  | { type: 'translate_assistant_message' };

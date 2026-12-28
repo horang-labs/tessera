@@ -4,6 +4,7 @@ import type { ProviderRuntimeControls } from '@/lib/session/session-control-type
 export interface ManagedCliLaunch {
   environment: Record<string, string | undefined>;
   guestEnvironment: Record<string, string | undefined>;
+  sessionProgress?: boolean;
   skillOverlay?: {
     rootDir: string;
     skillsDir: string;

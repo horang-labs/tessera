@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthenticatedUserId } from '@/lib/auth/api-auth';
-import { generateAITitle } from '@/lib/session/ai-title-generator';
+import { refreshSessionSummary } from '@/lib/session/session-summary';
 import * as dbSessions from '@/lib/db/sessions';
 import logger from '@/lib/logger';
-import { syncSingleSessionTaskTitleFromSession } from '@/lib/task-title-sync';
 import {
   broadcastSessionMutation,
   broadcastSessionTitleGeneration,
@@ -41,14 +40,7 @@ export async function POST(
       broadcastSessionTitleGeneration(userId, sessionId, true);
     }
 
-    const result = await generateAITitle(sessionId, userId);
-
-    // Update DB with generated title (skip timestamp to preserve card order)
-    dbSessions.updateSession(sessionId, {
-      title: result.title,
-      has_custom_title: 1,
-    }, { skipTimestamp: true });
-    syncSingleSessionTaskTitleFromSession(sessionId, result.title);
+    const result = await refreshSessionSummary(sessionId, userId);
 
     logger.info({ userId, sessionId, title: result.title }, 'AI title saved to DB');
 
@@ -63,6 +55,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
+      hasCustomTitle: result.hasCustomTitle,
       title: result.title,
     });
   } catch (err: any) {
@@ -70,6 +63,9 @@ export async function POST(
     const isNoConversation = msg.includes('No conversation messages found');
     const isNotSupported = msg.includes('Title generation not supported');
 
+    if (msg.includes('already in progress')) {
+      return NextResponse.json({ error: msg, code: 'in_progress' }, { status: 409 });
+    }
     if (isNoConversation || isNotSupported) {
       const code = isNoConversation ? 'no_conversation' : 'not_supported';
       logger.info({ sessionId, code }, 'AI title skipped');

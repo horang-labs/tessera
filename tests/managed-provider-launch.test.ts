@@ -76,6 +76,9 @@ test('GUI providers receive session-scoped Tessera CLI resources only while enab
       fs.readFileSync(path.join(skillsDir, 'tessera-cli/SKILL.md'), 'utf8'),
       fs.readFileSync(path.join(process.cwd(), 'skills/tessera-cli/SKILL.md'), 'utf8'),
     );
+    for (const dir of [skillsDir, path.join(rootDir, 'skills')]) {
+      assert.equal(fs.existsSync(path.join(dir, 'tessera-session-progress/SKILL.md')), providerId !== 'opencode');
+    }
     assert.notEqual(skillsDir, path.join(rootDir, 'skills'));
     assert.equal(
       fs.existsSync(path.join(path.dirname(skillsDir), '.claude-plugin')),

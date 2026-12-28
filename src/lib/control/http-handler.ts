@@ -1,3 +1,4 @@
+import { describeRequest, noteServerActivity } from '@/lib/event-loop-stall-log';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -29,8 +30,20 @@ export type ControlTelemetryOperation =
   | 'worktree_list'
   | 'worktree_show'
   | 'worktree_create'
+  | 'worktree_move'
+  | 'worktree_archive'
+  | 'worktree_unarchive'
+  | 'collection_list'
+  | 'file_open'
+  | 'file_close'
   | 'session_list'
   | 'session_show'
+  | 'session_search'
+  | 'session_open'
+  | 'notify'
+  | 'session_progress_get'
+  | 'session_progress_update'
+  | 'session_rename'
   | 'session_create'
   | 'session_launch'
   | 'session_start'
@@ -40,6 +53,7 @@ export type ControlTelemetryOperation =
   | 'session_send_keys'
   | 'session_stop'
   | 'session_archive'
+  | 'session_unarchive'
   | 'session_delete';
 
 export interface ControlTelemetryRecord {
@@ -58,6 +72,7 @@ interface ControlFailureEnvelope {
 }
 
 export function createControlHttpHandler(options: {
+  showWorkspaceVideo?: (sessionId: string, surfaceId: string, path: string) => Promise<boolean>;
   descriptor: RuntimeDescriptor;
   service: ControlService;
   captureTelemetry?: (record: ControlTelemetryRecord) => void | Promise<void>;
@@ -130,11 +145,49 @@ export function createControlHttpHandler(options: {
       });
     }
 
+    response.once('close', noteServerActivity(
+      `cli ${describeRequest(request.method, pathname.slice(CONTROL_ROUTE_PREFIX.length))}`,
+    ));
+
     const context = callerContext(request);
     try {
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/open-video`) {
+        requireMethod(request, 'POST');
+        const { surfaceId, path } = await readJsonObject(request);
+        if (typeof surfaceId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(surfaceId)) {
+          throw new ControlOperationError('INVALID_USAGE', 'Expected the video surface from the user request.', 400);
+        }
+        if (typeof path !== 'string' || path.length > 4096 || !/\.mp4$/i.test(path)
+          || /^[A-Za-z]:|^[\\/]|[\x00-\x1f]/.test(path) || path.split(/[\\/]/).includes('..')) {
+          throw new ControlOperationError('INVALID_USAGE', 'Expected a workspace-relative MP4 path.', 400);
+        }
+        if (!context.sessionId || !await options.showWorkspaceVideo?.(context.sessionId, surfaceId, path)) {
+          throw new ControlOperationError('INPUT_NOT_ACCEPTED', 'No attached phone submitted the current prompt.', 409);
+        }
+        writeSuccess(response, { requested: true });
+        return true;
+      }
       if (pathname === `${CONTROL_ROUTE_PREFIX}/status`) {
         requireMethod(request, 'GET');
         writeSuccess(response, await service.status(context));
+        return true;
+      }
+
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/progress`) {
+        if (request.method === 'GET') {
+          writeSuccess(response, await service.sessionProgress(context));
+        } else {
+          requireMethod(request, 'POST');
+          writeSuccess(response, await service.sessionProgress(context, await readJsonObject(request)));
+        }
+        return true;
+      }
+
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/notify`) {
+        requireMethod(request, 'POST');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['message'], 'Notify');
+        writeSuccess(response, await service.notify(body.message, context));
         return true;
       }
 
@@ -144,19 +197,17 @@ export function createControlHttpHandler(options: {
         return true;
       }
 
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/collections`) {
+        requireMethod(request, 'GET');
+        writeSuccess(response, await service.listCollections(
+          readProjectSelector(requestUrl?.searchParams, 'Collection'),
+          context,
+        ));
+        return true;
+      }
+
       if (pathname === `${CONTROL_ROUTE_PREFIX}/worktrees`) {
-        const current = requestUrl?.searchParams.get('current');
-        const projectId = requestUrl?.searchParams.get('projectId');
-        if ((current === '1') === Boolean(projectId)) {
-          throw new ControlOperationError(
-            'INVALID_USAGE',
-            'Exactly one Worktree Project selector is required.',
-            400,
-          );
-        }
-        const selector = current === '1'
-          ? { kind: 'current' as const }
-          : { kind: 'project' as const, projectId: projectId as string };
+        const selector = readProjectSelector(requestUrl?.searchParams, 'Worktree');
         if (request.method === 'GET') {
           writeSuccess(response, await service.listWorktrees(selector, context));
           return true;
@@ -167,6 +218,57 @@ export function createControlHttpHandler(options: {
         return true;
       }
 
+      const worktreeMoveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/move$`),
+      );
+      if (worktreeMoveMatch) {
+        requireMethod(request, 'POST');
+        const worktreeId = decodeControlId(worktreeMoveMatch[1], 'Worktree');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['collectionId'], 'Worktree move');
+        if (!Object.hasOwn(body, 'collectionId')) {
+          throw new ControlOperationError('INVALID_USAGE', 'A Collection ID or null is required.', 400);
+        }
+        writeSuccess(response, await service.moveWorktree(
+          worktreeId,
+          parseCollectionId(body.collectionId, true),
+          context,
+        ));
+        return true;
+      }
+
+      const fileMatch = pathname.match(new RegExp(`^${CONTROL_ROUTE_PREFIX}/files/(open|close)$`));
+      if (fileMatch) {
+        requireMethod(request, 'POST');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['path', 'cwd', 'side'], 'File view');
+        const { path, cwd, side } = body;
+        if (!isControlFilePath(path) || !isControlFilePath(cwd)
+          || (side !== undefined && typeof side !== 'boolean')) {
+          throw new ControlOperationError('INVALID_USAGE', 'A file path is required.', 400);
+        }
+        writeSuccess(response, await service.viewFile(
+          { path, cwd, side: side === true, action: fileMatch[1] === 'open' ? 'open' : 'close' },
+          context,
+        ));
+        return true;
+      }
+
+      const worktreeArchiveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/(archive|unarchive)$`),
+      );
+      if (worktreeArchiveMatch) {
+        requireMethod(request, 'POST');
+        const worktreeId = decodeControlId(worktreeArchiveMatch[1], 'Worktree');
+        rejectUnknownFields(await readJsonObject(request), [], 'Worktree archive');
+        writeSuccess(response, await service.setWorktreeArchived(
+          worktreeId,
+          worktreeArchiveMatch[2] === 'archive',
+          context,
+        ));
+        return true;
+      }
+
       const worktreeSessionsMatch = pathname.match(
         new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/([^/]+)/sessions$`),
       );
@@ -174,6 +276,14 @@ export function createControlHttpHandler(options: {
         requireMethod(request, 'GET');
         const worktreeId = decodeControlId(worktreeSessionsMatch[1], 'Worktree');
         writeSuccess(response, await service.listSessions(worktreeId, context));
+        return true;
+      }
+
+      if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && request.method === 'GET') {
+        writeSuccess(response, await service.searchSessions(
+          readSessionSearchParams(requestUrl?.searchParams ?? new URLSearchParams()),
+          context,
+        ));
         return true;
       }
 
@@ -285,6 +395,45 @@ export function createControlHttpHandler(options: {
         return true;
       }
 
+      const sessionUnarchiveMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/sessions/([^/]+)/unarchive$`),
+      );
+      if (sessionUnarchiveMatch) {
+        requireMethod(request, 'POST');
+        const sessionId = decodeControlId(sessionUnarchiveMatch[1], 'Session');
+        rejectUnknownFields(await readJsonObject(request), [], 'Session unarchive');
+        writeSuccess(response, await service.unarchiveSession(sessionId, context));
+        return true;
+      }
+
+      const sessionOpenMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/sessions/([^/]+)/open$`),
+      );
+      if (sessionOpenMatch) {
+        requireMethod(request, 'POST');
+        const sessionId = decodeControlId(sessionOpenMatch[1], 'Session');
+        if (Object.keys(await readJsonObject(request)).length !== 0) {
+          throw new ControlOperationError('INVALID_USAGE', 'Session open does not accept fields.', 400);
+        }
+        writeSuccess(response, await service.openSession(sessionId, context));
+        return true;
+      }
+
+      const sessionRenameMatch = pathname.match(
+        new RegExp(`^${CONTROL_ROUTE_PREFIX}/sessions/([^/]+)/rename$`),
+      );
+      if (sessionRenameMatch) {
+        requireMethod(request, 'POST');
+        const sessionId = decodeControlId(sessionRenameMatch[1], 'Session');
+        const body = await readJsonObject(request);
+        rejectUnknownFields(body, ['title'], 'Session rename');
+        if (typeof body.title !== 'string') {
+          throw new ControlOperationError('INVALID_USAGE', 'A Session title is required.', 400);
+        }
+        writeSuccess(response, await service.renameSession(sessionId, body.title, context));
+        return true;
+      }
+
       const sessionDeleteMatch = pathname.match(
         new RegExp(`^${CONTROL_ROUTE_PREFIX}/sessions/([^/]+)/delete$`),
       );
@@ -365,6 +514,12 @@ export function classifyControlTelemetryOperation(
   method: string | undefined,
   pathname: string,
 ): ControlTelemetryOperation | null {
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/progress`) {
+    if (method === 'GET') return 'session_progress_get';
+    if (method === 'POST') return 'session_progress_update';
+    return null;
+  }
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/notify` && method === 'POST') return 'notify';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/status` && method === 'GET') return 'status';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/projects` && method === 'GET') return 'project_list';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/worktrees`) {
@@ -372,6 +527,21 @@ export function classifyControlTelemetryOperation(
     if (method === 'POST') return 'worktree_create';
     return null;
   }
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/collections` && method === 'GET') return 'collection_list';
+  if (
+    new RegExp(`^${CONTROL_ROUTE_PREFIX}/worktrees/[^/]+/move$`).test(pathname)
+    && method === 'POST'
+  ) return 'worktree_move';
+  if (method === 'POST' && pathname === `${CONTROL_ROUTE_PREFIX}/files/open`) return 'file_open';
+  if (method === 'POST' && pathname === `${CONTROL_ROUTE_PREFIX}/files/close`) return 'file_close';
+  const worktreeArchiveOperation = new RegExp(
+    `^${CONTROL_ROUTE_PREFIX}/worktrees/[^/]+/(archive|unarchive)$`,
+  ).exec(pathname)?.[1];
+  if (worktreeArchiveOperation) {
+    if (method !== 'POST') return null;
+    return worktreeArchiveOperation === 'archive' ? 'worktree_archive' : 'worktree_unarchive';
+  }
+  if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'GET') return 'session_search';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions` && method === 'POST') return 'session_create';
   if (pathname === `${CONTROL_ROUTE_PREFIX}/sessions/launch` && method === 'POST') {
     return 'session_launch';
@@ -382,7 +552,7 @@ export function classifyControlTelemetryOperation(
   ) return 'session_list';
 
   const sessionOperation = new RegExp(
-    `^${CONTROL_ROUTE_PREFIX}/sessions/[^/]+/(start|read|wait|prompt|keys|stop|archive|delete)$`,
+    `^${CONTROL_ROUTE_PREFIX}/sessions/[^/]+/(start|read|wait|prompt|keys|stop|archive|unarchive|delete|open|rename)$`,
   ).exec(pathname)?.[1];
   if (sessionOperation) {
     const expectedMethod = sessionOperation === 'read' ? 'GET' : 'POST';
@@ -395,7 +565,10 @@ export function classifyControlTelemetryOperation(
       keys: 'session_send_keys',
       stop: 'session_stop',
       archive: 'session_archive',
+      unarchive: 'session_unarchive',
       delete: 'session_delete',
+      open: 'session_open',
+      rename: 'session_rename',
     }[sessionOperation] as ControlTelemetryOperation;
   }
 
@@ -411,6 +584,79 @@ export function classifyControlTelemetryOperation(
   return null;
 }
 
+function isControlFilePath(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+    && value.length <= 4096 && !/[\x00-\x1f]/.test(value);
+}
+
+function readSessionSearchParams(params: URLSearchParams): {
+  query: string;
+  selector?: { kind: 'current' } | { kind: 'project'; projectId: string };
+  includeArchived: boolean;
+  limit?: number;
+} {
+  const allowed = new Set(['query', 'current', 'projectId', 'archived', 'limit']);
+  for (const key of params.keys()) {
+    if (!allowed.has(key) || params.getAll(key).length !== 1) {
+      throw new ControlOperationError('INVALID_USAGE', 'The Session search request is invalid.', 400);
+    }
+  }
+  const current = params.get('current');
+  const projectId = params.get('projectId');
+  const archived = params.get('archived');
+  const limit = params.get('limit');
+  if ((current !== null && current !== '1') || (current === '1' && projectId !== null)) {
+    throw new ControlOperationError('INVALID_USAGE', 'At most one Project selector is allowed.', 400);
+  }
+  if (projectId !== null && !projectId.trim()) {
+    throw new ControlOperationError('INVALID_USAGE', 'A Project ID is required.', 400);
+  }
+  if (archived !== null && archived !== 'include' && archived !== 'exclude') {
+    throw new ControlOperationError('INVALID_USAGE', 'The archived filter is invalid.', 400);
+  }
+  if (limit !== null && !/^\d+$/.test(limit)) {
+    throw new ControlOperationError('INVALID_USAGE', 'The Session search limit is invalid.', 400);
+  }
+  return {
+    query: params.get('query') ?? '',
+    ...(current === '1'
+      ? { selector: { kind: 'current' as const } }
+      : projectId !== null
+        ? { selector: { kind: 'project' as const, projectId } }
+        : {}),
+    includeArchived: archived !== 'exclude',
+    ...(limit === null ? {} : { limit: Number(limit) }),
+  };
+}
+
+function readProjectSelector(
+  params: URLSearchParams | undefined,
+  label: string,
+): { kind: 'current' } | { kind: 'project'; projectId: string } {
+  const current = params?.get('current');
+  const projectId = params?.get('projectId');
+  if ((current === '1') === Boolean(projectId)) {
+    throw new ControlOperationError(
+      'INVALID_USAGE',
+      `Exactly one ${label} Project selector is required.`,
+      400,
+    );
+  }
+  return current === '1'
+    ? { kind: 'current' }
+    : { kind: 'project', projectId: projectId as string };
+}
+
+function parseCollectionId(value: unknown, allowNull: true): string | null;
+function parseCollectionId(value: unknown, allowNull: false): string;
+function parseCollectionId(value: unknown, allowNull: boolean): string | null {
+  if (value === null && allowNull) return null;
+  if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+    throw new ControlOperationError('INVALID_USAGE', 'A Collection ID is required.', 400);
+  }
+  return value;
+}
+
 function requireMethod(request: IncomingMessage, expected: 'GET' | 'POST'): void {
   if (request.method !== expected) {
     throw new ControlOperationError('INVALID_USAGE', 'The Control request is invalid.', 400);
@@ -422,10 +668,11 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
   startPoint: string;
   source?: WorktreeCreationSource;
   title?: string;
+  collectionId?: string;
 }> {
   const body = await readJsonObject(request);
   const unknownKey = Object.keys(body).find(
-    (key) => !['branch', 'startPoint', 'source', 'title'].includes(key),
+    (key) => !['branch', 'startPoint', 'source', 'title', 'collectionId'].includes(key),
   );
   if (unknownKey) {
     throw new ControlOperationError('INVALID_USAGE', `Unsupported Worktree field: ${unknownKey}`, 400);
@@ -433,6 +680,9 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
   if (body.title !== undefined && (typeof body.title !== 'string' || !body.title.trim())) {
     throw new ControlOperationError('INVALID_USAGE', 'A Worktree title must not be empty.', 400);
   }
+  const collection = body.collectionId === undefined
+    ? {}
+    : { collectionId: parseCollectionId(body.collectionId, false) };
   if (body.source !== undefined) {
     const source = parseControlWorktreeSource(body.source);
     if (source.mode === 'checkout-branch') {
@@ -441,6 +691,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
         startPoint: source.branch,
         source,
         ...(body.title === undefined ? {} : { title: body.title as string }),
+        ...collection,
       };
     }
     if (typeof body.branch !== 'string' || !body.branch.trim()) {
@@ -451,6 +702,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
       startPoint: source.baseRef ?? 'HEAD',
       source,
       ...(body.title === undefined ? {} : { title: body.title as string }),
+      ...collection,
     };
   }
   if (typeof body.branch !== 'string' || !body.branch.trim()) {
@@ -463,6 +715,7 @@ async function readWorktreeCreationBody(request: IncomingMessage): Promise<{
     branch: body.branch,
     startPoint: body.startPoint,
     ...(body.title === undefined ? {} : { title: body.title as string }),
+    ...collection,
   };
 }
 

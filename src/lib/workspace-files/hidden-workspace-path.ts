@@ -1,3 +1,22 @@
+/** Build, VCS and cache folders the workspace scan and watchers always skip. */
+export const IGNORED_WORKSPACE_DIR_NAMES = new Set([
+  "node_modules",
+  ".next",
+  ".git",
+  "dist",
+  "build",
+  ".turbo",
+  "coverage",
+  ".cache",
+  ".vercel",
+  ".idea",
+  ".vscode",
+  "out",
+  "target",
+  ".venv",
+  "__pycache__",
+]);
+
 /**
  * Dotfiles that stay visible even when "show hidden files" is off. `.env.example`
  * is a committed template meant to be read, unlike `.env` and other dotfiles.

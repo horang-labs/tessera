@@ -2,7 +2,7 @@
 
 import { PTY_LATENCY_ENABLED, traceTerminalLatency } from './terminal-latency-diagnostics';
 
-import type { ITheme, IUnicodeHandling } from '@xterm/xterm';
+import type { IBufferLine, ITheme, IUnicodeHandling } from '@xterm/xterm';
 import { shouldUseLinuxTerminalIme } from './terminal-ime-platform';
 import { v4 as uuidv4 } from 'uuid';
 import { wsClient } from '@/lib/ws/client';
@@ -87,6 +87,7 @@ import { subscribeSessionRestart } from '@/lib/session/session-restart-lifecycle
 export type TerminalSurfaceStatus = 'starting' | 'running' | 'exited' | 'error';
 
 export interface TerminalSurfaceSnapshot {
+  video?: { path: string; sessionId: string };
   status: TerminalSurfaceStatus;
   subtitle: string;
   isAtBottom: boolean;
@@ -116,6 +117,7 @@ const PROMPT_BOX_ROWS_ABOVE = 2;
 const PROMPT_BOX_ROWS_BELOW = 2;
 
 type XtermLike = TerminalScrollTarget & {
+  buffer: { active: { getLine(index: number): IBufferLine | undefined } };
   cols: number;
   rows: number;
   options: { theme?: ITheme; fontSize?: number };
@@ -471,6 +473,7 @@ export class TerminalSurface {
       this.terminalInputOriginEpoch += 1;
     }
     this.applyKeyboardOwnership();
+    this.syncScrollStateFromController();
   }
 
   async mount(host: HTMLElement): Promise<void> {
@@ -648,7 +651,30 @@ export class TerminalSurface {
     if (this.mountedHost === null) this.dispose();
   }
 
+  private hasClaudeJumpHint(): boolean {
+    const terminal = this.terminal;
+    if (
+      !terminal || this.state.status !== 'running'
+      || this.keyboardOwner !== 'input-bar' || this.options.launch?.providerId !== 'claude-code'
+    ) return false;
+    // Claude can scroll its own transcript while xterm is already at the bottom.
+    const buffer = terminal.buffer.active;
+    for (let row = terminal.rows - 1; row >= 0; row--) {
+      const line = buffer.getLine(buffer.baseY + row);
+      if (!line || !/Jump to bottom \(ctrl\+end\)\s*↓\s*$/i.test(line.translateToString(true))) continue;
+      // The CLI draws the shortcut in a highlighted pill. Ignore plain transcript quotes.
+      for (let column = line.length - 1; column >= 0; column--) {
+        const cell = line.getCell(column);
+        if (!cell?.getChars().trim()) continue;
+        if (cell.isInverse() || !cell.isBgDefault()) return true;
+        break;
+      }
+    }
+    return false;
+  }
+
   scrollToBottom(): void {
+    if (this.hasClaudeJumpHint()) this.sendUserInput('\x1b[1;5F');
     this.scrollController?.scrollToBottom();
   }
 
@@ -1335,6 +1361,12 @@ export class TerminalSurface {
 
     if (!('surfaceId' in message) || message.surfaceId !== this.surfaceId) return;
 
+    if (message.type === 'terminal_video') {
+      this.state = { ...this.state, video: { path: message.path, sessionId: message.sessionId } };
+      this.notifyListeners();
+      return;
+    }
+
     if (message.type === 'terminal_started') {
       this.actualTerminalId = message.terminalId;
       this.interruptInputPolicy = message.interruptInputPolicy ?? 'none';
@@ -1973,6 +2005,7 @@ export class TerminalSurface {
   private updateState(status: TerminalSurfaceStatus, subtitle: string): void {
     if (this.state.status === status && this.state.subtitle === subtitle) return;
     this.state = { ...this.state, status, subtitle };
+    this.syncScrollStateFromController();
     this.notifyListeners();
   }
 
@@ -2027,7 +2060,7 @@ export class TerminalSurface {
   }
 
   private syncScrollStateFromController(): void {
-    const isAtBottom = this.scrollController?.getSnapshot().isAtBottom ?? true;
+    const isAtBottom = (this.scrollController?.getSnapshot().isAtBottom ?? true) && !this.hasClaudeJumpHint();
     if (this.state.isAtBottom === isAtBottom) return;
     this.state = { ...this.state, isAtBottom };
     this.notifyListeners();

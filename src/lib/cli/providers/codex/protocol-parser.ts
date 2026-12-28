@@ -2405,7 +2405,7 @@ export class CodexProtocolParser {
       },
       {
         serverMessage: null,
-        sideEffect: { type: 'auto_generate_title' },
+        sideEffect: { type: 'translate_assistant_message' },
       },
     );
 

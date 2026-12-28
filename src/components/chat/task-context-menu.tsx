@@ -3,7 +3,7 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, SyntheticEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, ArchiveRestore, CircleStop, Pencil, RefreshCw, RotateCcw, Trash2, ExternalLink, Sparkles } from 'lucide-react';
+import { Archive, ArchiveRestore, CircleStop, History, Pencil, RefreshCw, RotateCcw, Trash2, ExternalLink, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { SIDEBAR_STATUS_GROUP_CONFIG, SIDEBAR_STATUS_GROUP_ORDER } from '@/types/task';
@@ -34,6 +34,8 @@ export interface TaskContextMenuProps {
   onRestartProcess?: () => void;
   /** Runs the project's preparation script again on this task's worktree. */
   onRunPreparation?: () => void;
+  /** Offered where the header has no room for its own goal-history button. */
+  onShowGoalHistory?: () => void;
   onClose: () => void;
 }
 
@@ -61,6 +63,7 @@ export function TaskContextMenu({
   onStopProcess,
   onRestartProcess,
   onRunPreparation,
+  onShowGoalHistory,
   onClose,
 }: TaskContextMenuProps) {
   const { t } = useI18n();
@@ -83,7 +86,8 @@ export function TaskContextMenu({
       + (isRunning && onRestartProcess ? 1 : 0)
       + (onMoveToCollection ? 1 : 0)
       + (onGenerateTitle ? 1 : 0)
-      + (onOpenInNewTab ? 1 : 0);
+      + (onOpenInNewTab ? 1 : 0)
+      + (onShowGoalHistory ? 1 : 0);
     const statusSectionHeight = statusCount > 0 ? 20 + statusCount * ITEM_HEIGHT + 8 : 0;
     const stopProcessDividerHeight = isRunning && (onStopProcess || onRestartProcess) ? 8 : 0;
     const upperActionDividerHeight = onGenerateTitle || onMoveToCollection ? 8 : 0;
@@ -116,6 +120,7 @@ export function TaskContextMenu({
     onGenerateTitle,
     onMoveToCollection,
     onOpenInNewTab,
+    onShowGoalHistory,
     onStatusChange,
     onStopProcess,
     onRestartProcess,
@@ -192,6 +197,11 @@ export function TaskContextMenu({
     onRunPreparation?.();
     onClose();
   }, [onClose, onRunPreparation]);
+
+  const handleShowGoalHistory = useCallback(() => {
+    onShowGoalHistory?.();
+    onClose();
+  }, [onClose, onShowGoalHistory]);
 
   const handleDelete = useCallback(() => {
     onDelete();
@@ -382,6 +392,19 @@ export function TaskContextMenu({
         <Pencil className="w-3.5 h-3.5 shrink-0 text-(--text-muted)" />
         <span>{t('task.contextMenu.rename' as Parameters<typeof t>[0])}</span>
       </button>
+
+      {onShowGoalHistory && (
+        <button
+          role="menuitem"
+          className={menuItemClass}
+          onClick={handleShowGoalHistory}
+          {...telemetryClickAttributes('task.goal_history', 'task_menu')}
+          data-testid="ctx-goal-history"
+        >
+          <History className="w-3.5 h-3.5 shrink-0 text-(--text-muted)" />
+          <span>{t('terminalGoal.history.open')}</span>
+        </button>
+      )}
 
       {onOpenInNewTab && (
         <button

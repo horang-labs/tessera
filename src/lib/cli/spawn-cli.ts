@@ -10,6 +10,7 @@
  */
 import { invalidateGitReads } from '@/lib/git/git-read-cache';
 import type { ChildProcess, SpawnOptions } from 'child_process';
+import logger from '@/lib/logger';
 import { SettingsManager } from '../settings/manager';
 import type { AgentEnvironment } from '../settings/types';
 import { invalidateClaudeConfigDirCache } from '../skill/skill-loader';
@@ -82,6 +83,11 @@ export { normalizeCwdForCliEnvironment };
 /**
  * Spawn a CLI command with WSL bridge support.
  * Returns the same ChildProcess as child_process.spawn.
+ *
+ * Writing to stdin can race the child's death (a timeout kill, a WSL bridge
+ * dropping). That reaches us as an 'error' event on stdin, and without a
+ * listener it becomes an uncaughtException that shuts the whole server down.
+ * The failure itself is still reported by the caller's close/timeout handling.
  */
 export function spawnCli(
   command: string,
@@ -90,7 +96,11 @@ export function spawnCli(
   agentEnv: AgentEnvironment,
   runtimeOptions?: SpawnCliRuntimeOptions,
 ): ChildProcess {
-  return spawnCliProcess(command, args, options, agentEnv, spawnCliCache, runtimeOptions);
+  const child = spawnCliProcess(command, args, options, agentEnv, spawnCliCache, runtimeOptions);
+  child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
+    logger.warn({ command, pid: child.pid, code: error.code, error: error.message }, 'CLI stdin write failed');
+  });
+  return child;
 }
 
 export type { SpawnCliRuntimeOptions };

@@ -83,7 +83,7 @@ export function BottomDrawer({
       {/* Resize handle */}
       {onResize ? (
         <div
-          className="absolute inset-x-0 -top-[3px] z-10 h-[6px] cursor-row-resize group"
+          className="absolute inset-x-0 -top-2 z-10 h-4 cursor-row-resize group"
           onMouseDown={handleMouseDown}
           aria-label="Resize drawer"
           role="separator"
@@ -92,7 +92,7 @@ export function BottomDrawer({
               `@media (hover: hover)`, so on a phone no rule exists to reveal the grip and
               the handle looks like nothing at all. The reveal is kept from `sm` up (#250).
               Dragging it still needs a pointer — this only marks where the handle is. */}
-          <div className="mx-auto mt-[2px] h-[2px] w-10 rounded-full bg-(--accent) opacity-60 sm:opacity-0 transition-opacity sm:group-hover:opacity-60" />
+          <div className="mx-auto mt-[7px] h-[2px] w-10 rounded-full bg-(--accent) opacity-60 sm:opacity-0 transition-opacity sm:group-hover:opacity-60" />
         </div>
       ) : null}
 

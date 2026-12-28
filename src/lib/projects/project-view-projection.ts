@@ -2,6 +2,7 @@ import * as dbProjects from '@/lib/db/projects';
 import * as dbCollections from '@/lib/db/collections';
 import * as dbSessions from '@/lib/db/sessions';
 import * as dbTasks from '@/lib/db/tasks';
+import { loadWorktreeBranches, type WorktreeBranches } from '@/lib/db/worktrees';
 import type { ProjectViewMembership } from './project-view-membership';
 
 export type ProjectViewSession = dbSessions.SessionRow & {
@@ -35,7 +36,7 @@ function projectWorktrees(
   membership: ProjectViewMembership,
   activeSessionIds: Set<string>,
   projectCollectionIds: Set<string>,
-  options: { includeArchived?: boolean; creationBranch?: string } = {},
+  options: { includeArchived?: boolean; creationBranch?: string; branches?: WorktreeBranches } = {},
 ) {
   const worktrees = dbTasks.getTasksForProjectView(membership, activeSessionIds, options);
 
@@ -80,8 +81,14 @@ function getViewMembership(
  * Branches are historical creation metadata, not live Git refs. This keeps a
  * deleted branch selectable as long as it still has Project View records.
  */
-export function getProjectViewCreationBranches(projectId: string): string[] {
-  const membership = getViewMembership(projectId);
+export function getProjectViewCreationBranches(
+  projectId: string,
+  branches?: WorktreeBranches,
+): string[] {
+  const membership = getViewMembership(
+    projectId,
+    dbProjects.getProjectWorktree(projectId, branches),
+  );
   return [...new Set([
     ...dbSessions.getProjectViewSessionCreationBranches(membership),
     ...dbTasks.getProjectViewWorktreeCreationBranches(membership),
@@ -98,9 +105,11 @@ export function getProjectViewProjection(
     limitPerStatus?: number;
     activeSessionIds?: Set<string>;
     creationBranch?: string;
+    /** Preloaded branches; when given, no checkout is read. */
+    branches?: WorktreeBranches;
   } = {},
 ) {
-  const projectWorktree = dbProjects.getProjectWorktree(projectId);
+  const projectWorktree = dbProjects.getProjectWorktree(projectId, options.branches);
   const membership = getViewMembership(projectId, projectWorktree);
   const projectCollectionIds = getProjectCollectionIds(projectId);
   const result = projectSessions(dbSessions.getSessionsForProjectViewGrouped(membership, {
@@ -112,19 +121,29 @@ export function getProjectViewProjection(
     membership,
     options.activeSessionIds ?? new Set(),
     projectCollectionIds,
-    { creationBranch: options.creationBranch },
+    { creationBranch: options.creationBranch, branches: options.branches },
   );
   return { projectWorktree, linkedWorktrees, ...result };
+}
+
+/** Read the branches `getProjectViewWorktrees` needs without blocking the event loop. */
+export async function loadProjectViewBranches(projectId: string): Promise<WorktreeBranches> {
+  const projectWorktreeId = dbProjects.getProject(projectId)?.project_worktree_id;
+  if (!projectWorktreeId) return new Map();
+  return loadWorktreeBranches([
+    projectWorktreeId,
+    ...dbTasks.getActiveWorktreeIdsInScope(projectWorktreeId),
+  ]);
 }
 
 export function getProjectViewWorktrees(
   projectId: string,
   activeSessionIds: Set<string> = new Set(),
-  options: { includeArchived?: boolean; creationBranch?: string } = {},
+  options: { includeArchived?: boolean; creationBranch?: string; branches?: WorktreeBranches } = {},
 ) {
   return projectWorktrees(
     projectId,
-    getViewMembership(projectId),
+    getViewMembership(projectId, dbProjects.getProjectWorktree(projectId, options.branches)),
     activeSessionIds,
     getProjectCollectionIds(projectId),
     options,
@@ -136,46 +155,11 @@ export function getTaskProjectViewIds(taskId: string): string[] {
   return getTaskProjectViewIdsByTask([taskId]).get(taskId) ?? [];
 }
 
-/** Resolve several archived Task appearances with one projection pass per Project. */
+/** Resolve several archived Task appearances without reading any checkout. */
 export function getTaskProjectViewIdsByTask(
   taskIds: readonly string[],
 ): Map<string, string[]> {
-  const targets = new Set(taskIds);
-  const projectViewIdsByTask = new Map<string, Set<string>>();
-  if (targets.size === 0) return new Map();
-  const targetTasks = new Map(
-    [...targets].flatMap((taskId) => {
-      const task = dbTasks.getTask(taskId);
-      return task ? [[taskId, task] as const] : [];
-    }),
-  );
-  const addAppearance = (taskId: string, projectViewId: string) => {
-    const projectViewIds = projectViewIdsByTask.get(taskId) ?? new Set<string>();
-    projectViewIds.add(projectViewId);
-    projectViewIdsByTask.set(taskId, projectViewIds);
-  };
-  for (const project of dbProjects.getVisibleProjects()) {
-    const projectWorktreeId = dbProjects.getProjectWorktree(project.id)?.id;
-    if (projectWorktreeId) {
-      for (const [taskId, task] of targetTasks) {
-        if (task.worktreeId === projectWorktreeId) addAppearance(taskId, project.id);
-      }
-    }
-    for (const task of getProjectViewWorktrees(
-      project.id,
-      new Set(),
-      { includeArchived: true },
-    )) {
-      if (!targets.has(task.id)) continue;
-      addAppearance(task.id, project.id);
-    }
-  }
-  return new Map(
-    [...projectViewIdsByTask].map(([taskId, projectViewIds]) => [
-      taskId,
-      [...projectViewIds],
-    ]),
-  );
+  return dbTasks.getVisibleProjectIdsByTask(taskIds);
 }
 
 export function getProjectViewSessions(

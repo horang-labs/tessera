@@ -34,6 +34,7 @@ import {
   buildWorkspaceFileSessionId,
   type WorkspaceFileRef,
 } from "@/lib/workspace-tabs/special-session";
+import { isUnwatchedFileTabPath } from "@/lib/workspace-files/file-tab-path";
 import type { ServerTransportMessage } from "@/lib/ws/message-types";
 import { workspaceTargetKey, type WorkspaceTarget } from '@/types/worktree';
 
@@ -49,6 +50,7 @@ interface WorkspaceFileTabState {
 }
 
 const FILE_LOAD_TIMEOUT_MS = 3_000;
+const UNWATCHED_FILE_POLL_MS = 1_000;
 const FILE_LOAD_TIMEOUT_MESSAGE =
   "The file did not load in time. The workspace filesystem or git may be unresponsive.";
 
@@ -364,6 +366,42 @@ export function WorkspaceFileTab({
     sessionId: sourceSessionId ?? '',
     subscriberId,
   });
+
+  // The workspace watcher does not cover files outside the workspace, and file
+  // events do not cross the Windows/WSL boundary, so compare the saved time.
+  const loadedMtimeMs = fileData?.mtimeMs ?? null;
+  const pollsForChanges = kind === "file"
+    && sourceSessionId !== null
+    && isUnwatchedFileTabPath(path)
+    && loadedMtimeMs !== null
+    && isTabActive
+    && isDocumentVisible;
+  useEffect(() => {
+    if (!pollsForChanges) return;
+    let stopped = false;
+    let timer: number;
+    const check = async () => {
+      try {
+        const response = await fetchWithTimeout(
+          `${getFileUrl(sourceTarget, kind, path)}&stat=1`,
+          { timeoutMs: FILE_LOAD_TIMEOUT_MS },
+        );
+        const stat = response.ok ? await response.json() as { mtimeMs: number } : null;
+        if (!stopped && stat && stat.mtimeMs !== loadedMtimeMs) {
+          if (dirtyRef.current) await confirmExternalChange();
+          else await loadFile({ silent: true });
+        }
+      } catch {
+        // The next check tries again; the shown content stays.
+      }
+      if (!stopped) timer = window.setTimeout(check, UNWATCHED_FILE_POLL_MS);
+    };
+    timer = window.setTimeout(check, UNWATCHED_FILE_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [confirmExternalChange, kind, loadFile, loadedMtimeMs, path, pollsForChanges, sourceTarget]);
 
   useEffect(() => {
     const abortController = new AbortController();

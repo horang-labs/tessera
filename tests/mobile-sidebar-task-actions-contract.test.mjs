@@ -18,7 +18,7 @@ assert.match(
 );
 assert.match(
   taskRow,
-  /<DiffStatsBadge stats=\{task\.diffStats\} className="max-sm:hidden" \/>/,
+  /<DiffStatsBadge stats=\{task\.diffStats\} className="[^"]*max-sm:hidden" \/>/,
   'phone task rows hide only the Git diff stats',
 );
 assert.match(
@@ -39,7 +39,7 @@ assert.match(
 );
 assert.match(
   chatRow,
-  /<DiffStatsBadge stats=\{session\.diffStats\} className="max-sm:hidden" \/>/,
+  /<DiffStatsBadge stats=\{session\.diffStats\} className="[^"]*max-sm:hidden" \/>/,
   'phone chat rows hide Git diff stats without removing them from desktop',
 );
 assert.match(

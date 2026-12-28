@@ -1,3 +1,4 @@
+import { PROGRESS_INSTRUCTIONS } from '@/lib/terminal/tessera-control-skill';
 /**
  * Codex CLI Adapter
  *
@@ -1187,6 +1188,23 @@ export class CodexAdapter implements CliProvider {
       ? { threadId: options!.threadId }
       : {};
 
+    if (options?.managedLaunch?.sessionProgress) {
+      // thread/start and thread/resume replace the configured instructions.
+      // Preserve the existing layer, and leave it alone if it cannot be read.
+      const id = nextId++;
+      const request = { jsonrpc: '2.0', id, method: 'config/read', params: { cwd: runtimeConfig?.cwd } };
+      this._writeStdin(proc, 'handshake_progress_config', JSON.stringify(request) + '\n');
+      try {
+        const response = await this._awaitResponse(proc, id, request.method, Math.min(startupTimeoutMs, 3000));
+        const config = response.result?.config;
+        if (config) {
+          threadParams.developerInstructions = [config.developer_instructions, PROGRESS_INSTRUCTIONS]
+            .filter(Boolean).join('\n\n');
+        }
+      } catch {
+        logger.debug({ sessionId }, 'Codex progress guidance available through the skill catalog only');
+      }
+    }
     if (runtimeConfig?.model) {
       threadParams.model = runtimeConfig.model;
     }

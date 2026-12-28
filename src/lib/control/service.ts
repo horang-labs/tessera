@@ -1,3 +1,5 @@
+import { MAX_NOTIFICATION_LENGTH } from '@/lib/notifications/telegram';
+import type { SessionSummary } from '../session/session-summary';
 import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import {
   validateProjectEnvironment,
@@ -26,7 +28,11 @@ export type ControlErrorCode =
   | 'BRANCH_ALREADY_CHECKED_OUT'
   | 'BRANCH_NOT_FOUND'
   | 'CALLER_CONTEXT_UNAVAILABLE'
+  | 'COLLECTION_NOT_FOUND'
   | 'CONTROL_VERSION_MISMATCH'
+  | 'FILE_HAS_UNSAVED_CHANGES'
+  | 'FILE_NOT_FOUND'
+  | 'FILE_NOT_OPEN'
   | 'INSTANCE_UNAVAILABLE'
   | 'INVALID_USAGE'
   | 'INVALID_START_POINT'
@@ -38,13 +44,19 @@ export type ControlErrorCode =
   | 'PROVIDER_NOT_SUPPORTED'
   | 'INITIAL_PROMPT_TOO_LARGE'
   | 'INPUT_NOT_ACCEPTED'
+  | 'NOTIFICATION_FAILED'
+  | 'NOTIFICATION_NOT_CONFIGURED'
   | 'SESSION_NOT_FOUND'
   | 'SESSION_ARCHIVE_CONFLICT'
   | 'SESSION_DELETE_CONFLICT'
+  | 'SESSION_RENAME_CONFLICT'
   | 'SESSION_NOT_FRESH'
   | 'SESSION_RUNTIME_ALREADY_RUNNING'
   | 'SESSION_RUNTIME_NOT_RUNNING'
+  | 'UI_UNAVAILABLE'
   | 'WAIT_TIMEOUT'
+  | 'WORKTREE_ARCHIVE_CONFLICT'
+  | 'WORKTREE_UNAVAILABLE'
   | 'WORKTREE_CREATE_FAILED'
   | 'WORKTREE_NOT_FOUND'
   | 'WORKTREE_PERSIST_FAILED'
@@ -96,12 +108,74 @@ export interface ControlWorktreeRecord {
   filesystemPath: string | null;
   preparationStatus: PreparationStatus;
   preparationPhase: PreparationPhase;
+  /** The user-made Collection holding this Worktree, or null when it is in none. */
+  collectionId: string | null;
   sessions: ControlWorktreeSessionRecord[];
 }
 
 export interface ControlWorktreeSource {
-  list(projectId: string): ControlWorktreeRecord[];
+  list(projectId: string): ControlWorktreeRecord[] | Promise<ControlWorktreeRecord[]>;
   get(worktreeId: string): ControlWorktreeRecord | undefined;
+}
+
+export interface ControlCollectionRecord {
+  collectionId: string;
+  projectId: string;
+  label: string;
+  color: string;
+}
+
+/** Collections are made by the user in the app; Control only reads them. */
+export interface ControlCollectionSource {
+  /** Collections of one Project in the order the app shows them. */
+  list(projectId: string): ControlCollectionRecord[];
+  /** True only when the Collection belongs to exactly that Project. */
+  exists(projectId: string, collectionId: string): boolean;
+}
+
+/** Puts a Worktree into a Collection (or takes it out) and refreshes every window. */
+export interface ControlWorktreeCollectionMover {
+  move(worktreeId: string, collectionId: string | null): Promise<void>;
+}
+
+/** Shows or closes a file beside a Session in the user's windows. */
+export interface ControlFileViewer {
+  show(request: ControlFileViewRequest & { sessionId: string }): Promise<PublicFileViewDto>;
+}
+
+export interface ControlFileViewRequest {
+  path: string;
+  cwd: string;
+  action: 'open' | 'close';
+  side: boolean;
+}
+
+export interface PublicFileViewDto {
+  path: string;
+  /** Where the file is now shown, or null once closed. */
+  placement: 'side' | 'tab' | null;
+}
+
+/** Archives and restores with the app's own lifecycle and refreshes every window. */
+export interface ControlArchiver {
+  setWorktreeArchived(worktreeId: string, archived: boolean): Promise<void>;
+  unarchiveSession(sessionId: string): Promise<void>;
+}
+
+export interface PublicWorktreeArchiveDto {
+  worktreeId: string;
+  archived: boolean;
+}
+
+export interface PublicCollectionDto {
+  collectionId: string;
+  label: string;
+  color: string;
+}
+
+export interface PublicMovedWorktreeDto {
+  worktreeId: string;
+  collectionId: string | null;
 }
 
 export interface ControlSessionRecord {
@@ -134,6 +208,74 @@ export interface PublicArchivedSessionDto {
 export interface ControlSessionSource {
   list(worktreeId: string): ControlSessionRecord[];
   get(sessionId: string, options?: { includeArchived?: boolean }): ControlSessionRecord | undefined;
+}
+
+/** Any non-deleted Session, chat or terminal, managed or not, archived or not. */
+export interface ControlSessionSearchRecord {
+  sessionId: string;
+  title: string;
+  projectId: string | null;
+  projectName: string | null;
+  worktreeId: string | null;
+  worktreeTitle: string | null;
+  branch: string | null;
+  provider: string;
+  kind: 'chat' | 'terminal';
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  providerSessionId: string | null;
+  /** Exactly as the CLI reported it, so it is already in the caller's path style. */
+  transcriptPath: string | null;
+}
+
+export type PublicSessionSearchResultDto = ControlSessionSearchRecord;
+
+export interface ControlSessionSearchRequest {
+  query: string;
+  projectId?: string;
+  includeArchived: boolean;
+  limit: number;
+}
+
+export const CONTROL_SESSION_SEARCH_DEFAULT_LIMIT = 20;
+export const CONTROL_SESSION_SEARCH_MAX_LIMIT = 100;
+
+export interface ControlSessionCatalog {
+  search(request: ControlSessionSearchRequest): {
+    sessions: ControlSessionSearchRecord[];
+    total: number;
+  };
+  get(sessionId: string): ControlSessionSearchRecord | undefined;
+}
+
+export interface ControlSessionOpenOutcome {
+  /** UI connections the request reached. */
+  deliveredClients: number;
+  /** UI connections that showed the Session on screen. */
+  openedClients: number;
+}
+
+export interface ControlSessionOpener {
+  open(sessionId: string): Promise<ControlSessionOpenOutcome>;
+}
+
+export interface PublicOpenedSessionDto {
+  sessionId: string;
+  opened: true;
+  openedClients: number;
+}
+
+/** Same limit the app's own rename enforces. */
+export const CONTROL_SESSION_TITLE_MAX_LENGTH = 100;
+
+export interface ControlSessionRenamer {
+  rename(sessionId: string, title: string): Promise<void>;
+}
+
+export interface PublicRenamedSessionDto {
+  sessionId: string;
+  title: string;
 }
 
 export const CONTROL_CODEX_SERVICE_TIERS = ['fast', 'default'] as const;
@@ -209,6 +351,7 @@ export interface ControlWorktreeCreationRequest {
   startPoint: string;
   source?: WorktreeCreationSource;
   title?: string;
+  collectionId?: string;
 }
 
 export interface ControlCreatedWorktreeRecord {
@@ -257,6 +400,7 @@ export interface PublicWorktreeDto {
     phase: PreparationPhase;
     afterRunning: boolean;
   };
+  collectionId: string | null;
   sessions: ControlWorktreeSessionRecord[];
 }
 
@@ -272,7 +416,16 @@ export interface ControlStatusDto {
   callerContext: Omit<ControlCallerContext, 'agentEnvironment'> | null;
 }
 
+export interface ControlSessionNotifier {
+  notify(sessionId: string, message: string): Promise<void>;
+}
+
+export type SessionProgressPatch = Partial<Pick<SessionSummary, 'title' | 'purpose' | 'progress' | 'stage' | 'remaining'>>;
+type SessionProgress = { sessionId: string; title: string; titlePinned: boolean; card: SessionSummary | null };
+
 export interface ControlService {
+  sessionProgress(context: ControlCallerContext, fields?: Record<string, unknown>): Promise<SessionProgress>;
+  notify(message: unknown, context: ControlCallerContext): Promise<{ sessionId: string; sent: true }>;
   status(context: ControlCallerContext): Promise<ControlStatusDto>;
   listProjects(context: ControlCallerContext): Promise<{ projects: PublicProjectDto[] }>;
   showProject(projectId: string, context: ControlCallerContext): Promise<PublicProjectDto>;
@@ -281,6 +434,10 @@ export interface ControlService {
     context: ControlCallerContext,
   ): Promise<{ worktrees: PublicWorktreeDto[] }>;
   showWorktree(worktreeId: string, context: ControlCallerContext): Promise<PublicWorktreeDto>;
+  listCollections(
+    selector: ControlProjectSelector,
+    context: ControlCallerContext,
+  ): Promise<{ projectId: string; collections: PublicCollectionDto[] }>;
   createWorktree(
     request: {
       selector: ControlProjectSelector;
@@ -288,16 +445,47 @@ export interface ControlService {
       startPoint: string;
       source?: WorktreeCreationSource;
       title?: string;
+      collectionId?: string;
     },
     context: ControlCallerContext,
   ): Promise<PublicCreatedWorktreeDto>;
+  moveWorktree(
+    worktreeId: string,
+    collectionId: string | null,
+    context: ControlCallerContext,
+  ): Promise<PublicMovedWorktreeDto>;
+  viewFile(request: ControlFileViewRequest, context: ControlCallerContext): Promise<PublicFileViewDto>;
+  setWorktreeArchived(
+    worktreeId: string,
+    archived: boolean,
+    context: ControlCallerContext,
+  ): Promise<PublicWorktreeArchiveDto>;
   listSessions(
     worktreeId: string,
     context: ControlCallerContext,
   ): Promise<{ sessions: PublicSessionDto[] }>;
   showSession(sessionId: string, context: ControlCallerContext): Promise<PublicSessionDto>;
+  searchSessions(
+    request: {
+      query: string;
+      selector?: ControlProjectSelector;
+      includeArchived: boolean;
+      limit?: number;
+    },
+    context: ControlCallerContext,
+  ): Promise<{ sessions: PublicSessionSearchResultDto[]; total: number; truncated: boolean }>;
+  openSession(sessionId: string, context: ControlCallerContext): Promise<PublicOpenedSessionDto>;
+  renameSession(
+    sessionId: string,
+    title: string,
+    context: ControlCallerContext,
+  ): Promise<PublicRenamedSessionDto>;
   deleteSession(sessionId: string, context: ControlCallerContext): Promise<PublicDeletedSessionDto>;
   archiveSession(sessionId: string, context: ControlCallerContext): Promise<PublicArchivedSessionDto>;
+  unarchiveSession(
+    sessionId: string,
+    context: ControlCallerContext,
+  ): Promise<{ sessionId: string; archived: false }>;
   createSession(
     request: ControlSessionCreationRequest,
     context: ControlCallerContext,
@@ -365,16 +553,34 @@ export class ControlSessionStartError extends ControlOperationError {
   }
 }
 
+function requireArchiver(archiver: ControlArchiver | undefined): ControlArchiver {
+  if (!archiver) {
+    throw new ControlOperationError(
+      'INSTANCE_UNAVAILABLE', 'This Tessera runtime cannot change archive states.', 503,
+    );
+  }
+  return archiver;
+}
+
 export function createControlService(options: {
   appVersion: string;
   runtimeId: string;
   projects: ControlProjectSource;
   worktrees: ControlWorktreeSource;
   worktreeCreator?: ControlWorktreeCreator;
+  collections?: ControlCollectionSource;
+  worktreeCollectionMover?: ControlWorktreeCollectionMover;
+  archiver?: ControlArchiver;
+  fileViewer?: ControlFileViewer;
   sessions?: ControlSessionSource;
   sessionMutator?: ControlSessionMutator;
   sessionObserver?: ControlSessionObserver;
   sessionController?: ControlSessionRuntimeController;
+  sessionCatalog?: ControlSessionCatalog;
+  sessionOpener?: ControlSessionOpener;
+  sessionRenamer?: ControlSessionRenamer;
+  sessionNotifier?: ControlSessionNotifier;
+  sessionProgress?: (id: string, patch?: SessionProgressPatch) => Promise<SessionProgress>;
 }): ControlService {
   const {
     appVersion,
@@ -382,10 +588,17 @@ export function createControlService(options: {
     projects,
     worktrees,
     worktreeCreator,
+    collections,
+    worktreeCollectionMover,
+    archiver,
+    fileViewer,
     sessions,
     sessionMutator,
     sessionObserver,
     sessionController,
+    sessionCatalog,
+    sessionOpener,
+    sessionRenamer,
   } = options;
 
   return {
@@ -429,7 +642,7 @@ export function createControlService(options: {
         );
       }
       return {
-        worktrees: worktrees.list(projectId).map((worktree) => (
+        worktrees: (await worktrees.list(projectId)).map((worktree) => (
           toPublicWorktree(worktree, context)
         )),
       };
@@ -446,6 +659,62 @@ export function createControlService(options: {
         );
       }
       return toPublicWorktree(worktree, context);
+    },
+
+    async listCollections(selector, context) {
+      const projectId = resolveSelectedProjectId(selector, context);
+      if (!projects.get(projectId)) {
+        throw new ControlOperationError(
+          'PROJECT_NOT_FOUND',
+          'The requested Project does not exist.',
+          404,
+          { projectId },
+        );
+      }
+      return {
+        projectId,
+        collections: requireCollections(collections).list(projectId).map((collection) => ({
+          collectionId: collection.collectionId,
+          label: collection.label,
+          color: collection.color,
+        })),
+      };
+    },
+
+    async moveWorktree(worktreeId, collectionId) {
+      const source = requireCollections(collections);
+      if (!worktreeCollectionMover) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE',
+          'This Tessera runtime cannot move Worktrees.',
+          503,
+        );
+      }
+      const worktree = requireWorktree(worktrees, worktreeId);
+      if (collectionId !== null) {
+        requireProjectCollection(source, worktree.projectId, collectionId);
+      }
+      await worktreeCollectionMover.move(worktreeId, collectionId);
+      return { worktreeId, collectionId };
+    },
+
+    async viewFile(request, context) {
+      if (!context.sessionId) {
+        throw new ControlOperationError(
+          'CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400,
+        );
+      }
+      if (!fileViewer) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE', 'This Tessera runtime cannot show files.', 503,
+        );
+      }
+      return fileViewer.show({ ...request, sessionId: context.sessionId });
+    },
+
+    async setWorktreeArchived(worktreeId, archived) {
+      await requireArchiver(archiver).setWorktreeArchived(worktreeId, archived);
+      return { worktreeId, archived };
     },
 
     async createWorktree(request, context) {
@@ -481,6 +750,14 @@ export function createControlService(options: {
           { projectId },
         );
       }
+      // Checked before anything is created so a wrong ID never leaves a stray Worktree.
+      if (request.collectionId !== undefined) {
+        requireProjectCollection(
+          requireCollections(collections),
+          projectId,
+          request.collectionId,
+        );
+      }
       const compatibility = validateProjectEnvironment(
         project.decodedPath,
         context.agentEnvironment,
@@ -513,6 +790,7 @@ export function createControlService(options: {
           startPoint: request.startPoint,
           ...(request.source === undefined ? {} : { source: request.source }),
           ...(request.title === undefined ? {} : { title: request.title }),
+          ...(request.collectionId === undefined ? {} : { collectionId: request.collectionId }),
         });
       } catch (error) {
         if (!(error instanceof ControlWorktreeCreationError)) throw error;
@@ -546,11 +824,160 @@ export function createControlService(options: {
       return toPublicSession(requireSession(support.sessions, sessionId));
     },
 
+    async searchSessions(request, context) {
+      if (!sessionCatalog) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE',
+          'This Tessera runtime cannot search Sessions.',
+          503,
+        );
+      }
+      const limit = request.limit ?? CONTROL_SESSION_SEARCH_DEFAULT_LIMIT;
+      if (!Number.isInteger(limit) || limit < 1 || limit > CONTROL_SESSION_SEARCH_MAX_LIMIT) {
+        throw new ControlOperationError(
+          'INVALID_USAGE',
+          `The Session search limit must be an integer from 1 to ${CONTROL_SESSION_SEARCH_MAX_LIMIT}.`,
+          400,
+        );
+      }
+      if (request.query.length > 512 || /[\u0000-\u001f\u007f]/.test(request.query)) {
+        throw new ControlOperationError('INVALID_USAGE', 'The Session search query is invalid.', 400);
+      }
+      let projectId: string | undefined;
+      if (request.selector) {
+        projectId = resolveSelectedProjectId(request.selector, context);
+        if (!projects.get(projectId)) {
+          throw new ControlOperationError(
+            'PROJECT_NOT_FOUND',
+            'The requested Project does not exist.',
+            404,
+            { projectId },
+          );
+        }
+      }
+      const result = sessionCatalog.search({
+        query: request.query,
+        ...(projectId === undefined ? {} : { projectId }),
+        includeArchived: request.includeArchived,
+        limit,
+      });
+      return {
+        sessions: result.sessions.map((session) => ({ ...session })),
+        total: result.total,
+        truncated: result.total > result.sessions.length,
+      };
+    },
+
+    async openSession(sessionId) {
+      if (!sessionCatalog || !sessionOpener) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE',
+          'This Tessera runtime cannot open Sessions.',
+          503,
+        );
+      }
+      if (!sessionCatalog.get(sessionId)) {
+        throw new ControlOperationError(
+          'SESSION_NOT_FOUND',
+          'The requested Session does not exist.',
+          404,
+          { sessionId },
+        );
+      }
+      const outcome = await sessionOpener.open(sessionId);
+      if (outcome.openedClients === 0) {
+        throw new ControlOperationError(
+          'UI_UNAVAILABLE',
+          outcome.deliveredClients === 0
+            ? 'No Tessera window is connected to show the Session.'
+            : 'No visible Tessera window showed the Session.',
+          409,
+          { sessionId, deliveredClients: outcome.deliveredClients },
+        );
+      }
+      return { sessionId, opened: true, openedClients: outcome.openedClients };
+    },
+
+    async notify(message, context) {
+      if (!context.sessionId) throw new ControlOperationError('CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400);
+      if (!options.sessionNotifier) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Phone notifications are unavailable.', 503);
+      const trimmed = typeof message === 'string' ? message.trim() : '';
+      if (!trimmed || Array.from(trimmed).length > MAX_NOTIFICATION_LENGTH || /\p{Cc}/u.test(trimmed)) {
+        throw new ControlOperationError(
+          'INVALID_USAGE',
+          `A notification must be a single line of 1-${MAX_NOTIFICATION_LENGTH} characters.`,
+          400,
+        );
+      }
+      await options.sessionNotifier.notify(context.sessionId, trimmed);
+      return { sessionId: context.sessionId, sent: true };
+    },
+
+    async sessionProgress(context, fields) {
+      if (!context.sessionId) throw new ControlOperationError('CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400);
+      if (!options.sessionProgress) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Session progress is unavailable.', 503);
+      if (!fields) return options.sessionProgress(context.sessionId);
+      const patch: SessionProgressPatch = {};
+      for (const [key, value] of Object.entries(fields)) {
+        if (key !== 'title' && key !== 'purpose' && key !== 'progress' && key !== 'stage' && key !== 'remaining') {
+          throw new ControlOperationError('INVALID_USAGE', 'Unknown Session progress field.', 400);
+        }
+        const limit = key === 'title' ? 55 : 140;
+        if (typeof value !== 'string' || Array.from(value.trim()).length > limit ||
+            /\p{Cc}/u.test(value) || (key === 'title' && !value.trim())) {
+          throw new ControlOperationError('INVALID_USAGE', `Invalid ${key} (maximum ${limit} characters).`, 400);
+        }
+        patch[key] = value.trim();
+      }
+      if (!Object.keys(patch).length) throw new ControlOperationError('INVALID_USAGE', 'Supply at least one progress field.', 400);
+      return options.sessionProgress(context.sessionId, patch);
+    },
+
+    async renameSession(sessionId, title) {
+      if (!sessionCatalog || !sessionRenamer) {
+        throw new ControlOperationError(
+          'INSTANCE_UNAVAILABLE',
+          'This Tessera runtime cannot rename Sessions.',
+          503,
+        );
+      }
+      const trimmed = title.trim();
+      if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+        throw new ControlOperationError(
+          'INVALID_USAGE',
+          'A Session title must be a non-empty single line.',
+          400,
+        );
+      }
+      if (trimmed.length > CONTROL_SESSION_TITLE_MAX_LENGTH) {
+        throw new ControlOperationError(
+          'INVALID_USAGE',
+          `A Session title must be at most ${CONTROL_SESSION_TITLE_MAX_LENGTH} characters.`,
+          400,
+        );
+      }
+      if (!sessionCatalog.get(sessionId)) {
+        throw new ControlOperationError(
+          'SESSION_NOT_FOUND',
+          'The requested Session does not exist.',
+          404,
+          { sessionId },
+        );
+      }
+      await sessionRenamer.rename(sessionId, trimmed);
+      return { sessionId, title: trimmed };
+    },
+
     async archiveSession(sessionId) {
       const support = requireSessionSupport(sessions, sessionMutator);
       requireSession(support.sessions, sessionId, { includeArchived: true });
       await support.mutator.archive(sessionId);
       return { sessionId, archived: true, worktreeRemoved: false };
+    },
+
+    async unarchiveSession(sessionId) {
+      await requireArchiver(archiver).unarchiveSession(sessionId);
+      return { sessionId, archived: false };
     },
 
     async deleteSession(sessionId) {
@@ -671,6 +1098,31 @@ function requireWorktree(
     'The requested Worktree does not exist.',
     404,
     { worktreeId },
+  );
+}
+
+function requireCollections(
+  collections: ControlCollectionSource | undefined,
+): ControlCollectionSource {
+  if (collections) return collections;
+  throw new ControlOperationError(
+    'INSTANCE_UNAVAILABLE',
+    'This Tessera runtime cannot read Collections.',
+    503,
+  );
+}
+
+function requireProjectCollection(
+  collections: ControlCollectionSource,
+  projectId: string,
+  collectionId: string,
+): void {
+  if (collections.exists(projectId, collectionId)) return;
+  throw new ControlOperationError(
+    'COLLECTION_NOT_FOUND',
+    'The requested Collection does not exist in this Project.',
+    404,
+    { collectionId, projectId },
   );
 }
 
@@ -867,6 +1319,7 @@ function toPublicWorktree(
       afterRunning: worktree.preparationStatus === 'running'
         && worktree.preparationPhase === 'after',
     },
+    collectionId: worktree.collectionId ?? null,
     sessions: worktree.sessions.map((session) => ({ ...session })),
   };
 }

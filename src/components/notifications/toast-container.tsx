@@ -1,28 +1,23 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { CheckCircle, XCircle, AlertTriangle, Info, Pencil, X } from 'lucide-react';
 import { useNotificationStore, type ActionToast } from '@/stores/notification-store';
 import { toast } from '@/stores/notification-store';
 import { useI18n } from '@/lib/i18n';
-import { useTabStore } from '@/stores/tab-store';
-import { useBoardStore } from '@/stores/board-store';
-import { useSettingsStore } from '@/stores/settings-store';
-import { getRenderedViewMode } from '@/lib/viewport/rendered-view-mode';
 import { ToastNotification, TOAST_DISMISS_TOUCH_TARGET } from './toast-notification';
 import { NotificationSound } from './notification-sound';
 import { useSessionNavigation } from '@/hooks/use-session-navigation';
 import { cn } from '@/lib/utils';
-import { activateSessionPanel } from '@/lib/session/focus-session-panel';
-import { switchToSessionProject } from '@/lib/session/switch-session-project';
+import { openSessionSurface } from '@/lib/session/open-session-surface';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
-import { getSessionOriginProjectId } from '@/lib/projects/origin-project-representation';
 import { ANCHORED_VIEWPORT_MARGIN } from '@/lib/ui/anchored-viewport';
-import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
+import { revertSessionTitleChange } from '@/lib/session/rename-session-request';
 
 const MAX_VISIBLE_TOASTS = 5;
 const ACTION_TOAST_DURATION = 3000;
+const SESSION_TITLE_TOAST_DURATION = 4000;
 
 // Simple action toast (success/error/warning/info)
 function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismiss: () => void }) {
@@ -33,13 +28,30 @@ function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismis
     onDismissRef.current = onDismiss;
   }, [onDismiss]);
 
+  const titleChange = toastItem.sessionTitleChange;
+  const [hovered, setHovered] = useState(false);
+
   useEffect(() => {
-    const duration = toastItem.action ? 5000 : ACTION_TOAST_DURATION;
+    // A title-change toast waits while the pointer is over it; a merged update restarts the timer.
+    if (titleChange && hovered) return;
+    const duration = titleChange
+      ? SESSION_TITLE_TOAST_DURATION
+      : toastItem.action ? 5000 : ACTION_TOAST_DURATION;
     const timer = window.setTimeout(() => onDismissRef.current(), duration);
     return () => window.clearTimeout(timer);
-  }, [toastItem.action]);
+  }, [toastItem.action, toastItem.timestamp, titleChange, hovered]);
 
-  const Icon = toastItem.type === 'success'
+  const message = titleChange
+    ? `${titleChange.label ? `[${titleChange.label}] ` : ''}${t('notifications.sessionTitleChanged')} \u00B7 ${titleChange.previousTitle} \u2192 ${titleChange.title}`
+    : toastItem.message;
+  const action = titleChange
+    ? {
+        label: t('common.undo'),
+        onClick: () => { void revertSessionTitleChange(titleChange, t); },
+      }
+    : toastItem.action;
+
+  const Icon = titleChange ? Pencil : toastItem.type === 'success'
     ? CheckCircle
     : toastItem.type === 'error'
       ? XCircle
@@ -67,18 +79,33 @@ function ActionToastItem({ t: toastItem, onDismiss }: { t: ActionToast; onDismis
       )}
       style={{ boxShadow: 'var(--toast-shadow)' }}
       role="status"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       <div className="w-4 h-4 rounded bg-(--toast-icon-bg) border border-(--toast-icon-border) flex items-center justify-center shrink-0">
         <Icon className="w-2.5 h-2.5" style={{ color }} />
       </div>
-      <span className="text-[0.6875rem] font-medium text-(--text-primary) flex-1 min-w-0 truncate">{toastItem.message}</span>
-      {toastItem.action && (
+      {titleChange ? (
+        <div title={message} className="flex-1 min-w-0 text-[0.6875rem] font-medium text-(--text-primary)">
+          <div className="truncate">
+            {titleChange.label ? `[${titleChange.label}] ` : ''}{t('notifications.sessionTitleChanged')}
+          </div>
+          <div className="flex min-w-0 items-baseline gap-1 text-(--text-secondary)">
+            <span className="truncate min-w-0 shrink">{titleChange.previousTitle}</span>
+            <span className="shrink-0">{'\u2192'}</span>
+            <span className="truncate min-w-0 shrink-[2] text-(--text-primary)">{titleChange.title}</span>
+          </div>
+        </div>
+      ) : (
+        <span className="text-[0.6875rem] font-medium text-(--text-primary) flex-1 min-w-0 truncate">{message}</span>
+      )}
+      {action && (
         <button
           {...telemetryClickAttributes('notifications.toast.action', 'notifications')}
-          onClick={(e) => { e.stopPropagation(); toastItem.action!.onClick(); onDismissRef.current(); }}
+          onClick={(e) => { e.stopPropagation(); action.onClick(); onDismissRef.current(); }}
           className="shrink-0 text-[0.625rem] font-medium text-(--accent) hover:underline"
         >
-          {toastItem.action.label}
+          {action.label}
         </button>
       )}
       <button
@@ -115,44 +142,14 @@ export function ToastContainer() {
     markAsRead(notificationId);
     dismissToast(notificationId);
 
-    const session = await materializeSession(sessionId);
-    if (!session) {
+    const result = await openSessionSurface(sessionId, { materializeSession, viewSession });
+    if (result.status === 'not_found') {
       toast.error(t('errors.sessionNotFound'));
       return;
     }
-
-    projectViewWorkspaceState.markSessionRead(sessionId);
-
-    // Notified session may live in another project — bring that project into scope first,
-    // otherwise it opens in a tab belonging to the project currently on screen.
-    if (!switchToSessionProject(getSessionOriginProjectId(session))) return;
-
-    // Kanban peek mode: open the session in the board peek panel instead of a tab
-    const boardStore = useBoardStore.getState();
-    const peekMode = useSettingsStore.getState().settings.kanbanSessionOpenMode === 'peek';
-    // The rendered mode, not the stored one: a phone shows the list, so a peek
-    // opened here would have nothing rendering it and the tap would do nothing.
-    if (getRenderedViewMode() === 'board' && peekMode) {
-      boardStore.openSessionPeek(sessionId);
-      return;
-    }
-
-    // Tab-aware session focus: use findSessionLocation (same as sidebar click handler)
-    const tabStore = useTabStore.getState();
-    const location = tabStore.findSessionLocation(sessionId);
-
-    if (location) {
-      // Session already open — switch to correct tab and focus panel
-      activateSessionPanel(sessionId, { location });
-      return;
-    }
-
-    // Session not in any tab/panel: choose its surface synchronously, before
-    // history I/O. Completion of an older load must never overwrite a newer
-    // tab or panel selection.
-    tabStore.openPreview(sessionId);
+    if (result.status !== 'opened' || !result.historyLoad) return;
     try {
-      await viewSession(session);
+      await result.historyLoad;
     } catch {
       toast.error(t('errors.sessionLoadFailed'));
     }

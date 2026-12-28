@@ -255,6 +255,8 @@ export function useKeyboardShortcuts(_options: UseKeyboardShortcutsOptions = {})
     'close-tab':      handleCloseTab,
     'prev-tab':       () => handleNavigateTab('previous'),
     'next-tab':       () => handleNavigateTab('next'),
+    'prev-tab-wheel': () => handleNavigateTab('previous'),
+    'next-tab-wheel': () => handleNavigateTab('next'),
     'toggle-sidebar': handleToggleSidebar,
     'toggle-view':    handleToggleView,
     'toggle-terminal-view': handleToggleTerminalView,

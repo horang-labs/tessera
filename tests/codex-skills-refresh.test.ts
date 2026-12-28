@@ -98,14 +98,15 @@ test('Codex managed GUI handshake registers extra skill roots before starting th
       method: string,
     ) => Promise<{ result: Record<string, any> }>;
   };
-  internals._awaitResponse = async (_process, _id, method) => (
-    method === 'thread/start'
-      ? { result: { thread: { id: 'thread-managed' } } }
-      : { result: {} }
-  );
+  internals._awaitResponse = async (_process, _id, method) => {
+    if (method === 'config/read') return { result: { config: { developer_instructions: 'Keep this instruction' } } };
+    if (method === 'thread/start') return { result: { thread: { id: 'thread-managed' } } };
+    return { result: {} };
+  };
 
   await internals._performHandshake(proc, '__provider__', {
     managedLaunch: {
+      sessionProgress: true,
       environment: {},
       guestEnvironment: {},
       skillOverlay: {
@@ -122,9 +123,11 @@ test('Codex managed GUI handshake registers extra skill roots before starting th
       [1, 'initialize'],
       [undefined, 'initialized'],
       [2, 'skills/extraRoots/set'],
-      [3, 'thread/start'],
+      [3, 'config/read'],
+      [4, 'thread/start'],
     ],
   );
+  assert.match(messages[4].params.developerInstructions, /^Keep this instruction[\s\S]*tessera-session-progress/);
   assert.deepEqual(messages[2].params, { extraRoots: ['/tmp/tessera-managed-skills'] });
 });
 

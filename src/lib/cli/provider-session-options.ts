@@ -21,8 +21,15 @@ import { SettingsManager } from '../settings/manager';
 
 const CACHE_TTL_MS = 30_000;
 
-const cache = new Map<string, { expiresAt: number; value: ProviderSessionOptions }>();
-const inflight = new Map<string, Promise<ProviderSessionOptions>>();
+interface ProviderSessionOptionsCache {
+  cache: Map<string, { expiresAt: number; value: ProviderSessionOptions }>;
+  inflight: Map<string, Promise<ProviderSessionOptions>>;
+}
+
+// Shared by the server entrypoint and Next route handlers, which load separate module copies.
+const CACHE_KEY = Symbol.for('tessera.providerSessionOptionsCache');
+const cacheGlobal = globalThis as unknown as Record<symbol, ProviderSessionOptionsCache | undefined>;
+const { cache, inflight } = (cacheGlobal[CACHE_KEY] ??= { cache: new Map(), inflight: new Map() });
 
 export type {
   ProviderModelOption,

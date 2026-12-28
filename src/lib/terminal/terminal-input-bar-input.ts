@@ -59,8 +59,16 @@ export function terminalInputBarKeySequence(key: TerminalNamedKey): string {
  * composing textarea and the terminal are two separate boxes, and that read-back is the
  * only chance to catch a send that went to the wrong session.
  */
-export function terminalInputBarTextPayload(text: string): string | null {
+export function terminalInputBarTextPayload(text: string, videoSurfaceId?: string): string | null {
   const body = normalizeSemanticPrompt(text);
   if (!body.trim()) return null;
+  // Carry the originating panel with the request even when another device queues a turn.
+  const naturalLanguage = !/^\s*(?:[!/`]|(?:git|npm|node|python3?|ffmpeg|ffplay|const|let|var|function)\s)/iu.test(body);
+  const mentionsVideo = /(?:영상|비디오|동영상|\b(?:videos?|movies?|mp4)\b)/iu.test(body);
+  const asksToOpen = /(?:열어|열기|열라|보여|띄워|열자|\b(?:open|show|watch)\b)/iu.test(body);
+  const asksToPlay = /(?:틀어줘|틀어봐|재생해|재생시켜|\bplay\b)/iu.test(body);
+  if (videoSurfaceId && naturalLanguage && (asksToPlay || (mentionsVideo && asksToOpen))) {
+    return bracketSemanticPrompt(`${body} [Tessera video surface: ${videoSurfaceId}]`);
+  }
   return bracketSemanticPrompt(body);
 }

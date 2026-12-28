@@ -5,7 +5,7 @@ import type React from 'react';
 import { GitBranch, MessageSquare, Plus, Tag } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getSessionTabGroupState } from '@/lib/workspace-tabs/session-tab-state';
-import { useSessionTabState } from '@/hooks/use-session-tab-state';
+import { useKanbanSessionTabState } from '@/hooks/use-session-tab-state';
 import { SessionTabLabel } from '@/components/chat/session-tab-label';
 import { useI18n } from '@/lib/i18n';
 import { getTitleGeneratingStyle } from '@/lib/title-generating-style';
@@ -177,7 +177,7 @@ export const KanbanChatCard = memo(function KanbanChatCard({
   const { t } = useI18n();
   const currentProjectCollections = useCollectionStore((state) => state.collections);
   const collections = scopedCollections ?? currentProjectCollections;
-  const tabState = useSessionTabState(session.id);
+  const tabState = useKanbanSessionTabState(session.id);
   const isSelected = useSelectionStore((s) => s.selectedIds.has(session.id));
   const showProviderIcons = useSettingsStore((s) => s.settings.showProviderIcons);
   const isProcessing = useIsSessionProcessing(session.id, session.kind);
@@ -357,6 +357,7 @@ export const KanbanChatCard = memo(function KanbanChatCard({
         } : undefined}
         data-testid="kanban-card"
         data-card-type="chat"
+        data-summary-session={session.id}
         data-session-id={session.id}
         title={stripeLabel ?? undefined}
       >
@@ -585,6 +586,8 @@ export const KanbanChatCard = memo(function KanbanChatCard({
 // ============================================================
 
 interface KanbanTaskCardProps {
+  /** Hide stopped child rows while the board's Running filter is on. */
+  runningSessionsOnly?: boolean;
   task: TaskEntity;
   activeSessionId: string | null;
   dragEnabled?: boolean;
@@ -613,6 +616,7 @@ interface KanbanTaskCardProps {
 
 export const KanbanTaskCard = memo(function KanbanTaskCard({
   task,
+  runningSessionsOnly = false,
   activeSessionId,
   dragEnabled = true,
   isDragging: isDraggingProp,
@@ -643,10 +647,24 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const sessionCount = task.sessions.length;
   const isMultiSession = sessionCount > 1;
   const expanded = isMultiSession;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const taskSessionIds = task.sessions.map((s) => s.id);
+  // Live status from session store (same pattern as list view TaskItemRow)
+  const resolvedTaskSessions = useProjectViewSessions(taskSessionIds, task.projectViewId);
+  const resolvedTaskSessionsById = useMemo(
+    () => new Map(resolvedTaskSessions.map((session) => [session.id, session])),
+    [resolvedTaskSessions],
+  );
+  const runningSessions = task.sessions.filter((session) =>
+    resolveSessionRuntimePresentation(resolvedTaskSessionsById.get(session.id) ?? session).showRunning
+  );
+  const hasVisibleRuntimeSession = runningSessions.length > 0;
+  // Only the rows are filtered. The card stays grouped by the full session count,
+  // and reorder/archive/stop keep working on every session of the Worktree.
+  const listedSessions = runningSessionsOnly ? runningSessions : task.sessions;
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, listedSessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
-  const taskTabState = useSessionTabState(task.sessions.map((session) => session.id));
-  const visibleTaskTabState = useSessionTabState(visibleSessions.map((session) => session.id));
+  const taskTabState = useKanbanSessionTabState(task.sessions.map((session) => session.id));
+  const visibleTaskTabState = useKanbanSessionTabState(visibleSessions.map((session) => session.id));
   const tabState = getSessionTabGroupState(taskTabState, visibleTaskTabState, expanded);
   const isActive = tabState === 'current';
   const primarySessionId = task.sessions[0]?.id;
@@ -675,13 +693,6 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
   const storeDragging = useBoardStore((s) => s.draggingTaskId === task.id);
   const isDragging = isDraggingProp ?? storeDragging;
 
-  // Live status from session store (same pattern as list view TaskItemRow)
-  const taskSessionIds = task.sessions.map((s) => s.id);
-  const resolvedTaskSessions = useProjectViewSessions(taskSessionIds, task.projectViewId);
-  const resolvedTaskSessionsById = useMemo(
-    () => new Map(resolvedTaskSessions.map((session) => [session.id, session])),
-    [resolvedTaskSessions],
-  );
   const getLiveSession = useCallback((taskSession: TaskSession): UnifiedSession => {
     return toLinkedWorktreeSession(
       task,
@@ -689,13 +700,6 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
       resolvedTaskSessionsById.get(taskSession.id),
     );
   }, [resolvedTaskSessionsById, task]);
-  const hasVisibleRuntimeSession = taskSessionIds.some((id) => {
-    const snapshot = task.sessions.find((session) => session.id === id);
-    const session = resolvedTaskSessionsById.get(id) ?? snapshot;
-    return session
-      ? resolveSessionRuntimePresentation(session).showRunning
-      : false;
-  });
   const {
     hasProcessingSession,
     hasTerminalProcessingSession,
@@ -744,10 +748,13 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
           : null;
 
   const handleCardClick = useCallback((e: React.MouseEvent) => {
-    const primarySession = task.sessions[0];
-    if (!primarySession) return;
-    onSessionClick(getLiveSession(primarySession), e);
-  }, [task.sessions, getLiveSession, onSessionClick]);
+    // Modifier clicks select the card, whose selection identity is the primary
+    // session; a plain click opens the first session the card actually lists.
+    const isSelectionClick = e.metaKey || e.ctrlKey || e.shiftKey;
+    const targetSession = (isSelectionClick ? undefined : listedSessions[0]) ?? task.sessions[0];
+    if (!targetSession) return;
+    onSessionClick(getLiveSession(targetSession), e);
+  }, [task.sessions, listedSessions, getLiveSession, onSessionClick]);
 
   const handleCardDoubleClick = useCallback(() => {
     if (task.sessions.length === 1) {
@@ -947,6 +954,7 @@ export const KanbanTaskCard = memo(function KanbanTaskCard({
         data-testid="kanban-card"
         data-card-type="task"
         data-task-id={task.id}
+        data-summary-session={task.sessions.length === 1 ? primarySessionId : undefined}
         data-session-id={primarySessionId}
         data-pr-mismatch={prMismatch ?? undefined}
         title={stripeLabel ?? undefined}
@@ -1303,7 +1311,7 @@ function KanbanSubSessionItem({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const isProcessing = useIsSessionProcessing(session.id, session.kind);
   const goalIndicator = useTerminalGoalIndicator(session.id);
-  const tabState = useSessionTabState(session.id);
+  const tabState = useKanbanSessionTabState(session.id);
   const isSelected = useSelectionStore((s) => s.selectedIds.has(session.id));
   const showProviderIcons = useSettingsStore((s) => s.settings.showProviderIcons);
   const liveSession = useProjectViewSession(session.id);
@@ -1415,6 +1423,7 @@ function KanbanSubSessionItem({
               : 'text-(--text-secondary) hover:bg-(--sidebar-hover)',
         )}
         data-session-tab-state={tabState}
+        data-summary-session={session.id}
         data-session-id={session.id}
         data-testid={`kanban-sub-session-${session.id}`}
         data-drop-position={reorder?.indicatorFor(session.id) ?? undefined}

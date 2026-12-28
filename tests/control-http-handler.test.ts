@@ -45,6 +45,18 @@ test('Control telemetry reduces routes to static operation names', () => {
     'worktree_show',
   );
   assert.equal(
+    classifyControlTelemetryOperation('GET', '/__tessera/control/v1/collections'),
+    'collection_list',
+  );
+  assert.equal(
+    classifyControlTelemetryOperation('POST', '/__tessera/control/v1/worktrees/private-id/move'),
+    'worktree_move',
+  );
+  assert.equal(
+    classifyControlTelemetryOperation('GET', '/__tessera/control/v1/worktrees/private-id/move'),
+    null,
+  );
+  assert.equal(
     classifyControlTelemetryOperation('GET', '/__tessera/control/v1/private-user-input'),
     null,
   );
@@ -253,5 +265,60 @@ test('delete authenticates before dispatch and accepts only an empty POST body',
     assert.equal(valid.status, 200);
     assert.deepEqual(deleted, ['delete-target']);
     assert.deepEqual(telemetry.at(-1), { operation: 'session_delete', result: 'success' });
+  } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+});
+
+test('Worktree move and creation validate Collection bodies before dispatch', async (t) => {
+  const service = createControlService({
+    appVersion: DESCRIPTOR.appVersion, runtimeId: DESCRIPTOR.runtimeId,
+    projects: { list: () => [], get: () => undefined },
+    worktrees: { list: () => [], get: () => undefined },
+  });
+  const moves: Array<[string, string | null]> = [];
+  t.mock.method(service, 'moveWorktree', async (worktreeId: string, collectionId: string | null) => {
+    moves.push([worktreeId, collectionId]);
+    return { worktreeId, collectionId };
+  });
+  const created: Array<string | undefined> = [];
+  t.mock.method(service, 'createWorktree', async (request: { collectionId?: string }) => {
+    created.push(request.collectionId);
+    return { worktreeId: 'wt_new' } as never;
+  });
+  const telemetry: Array<{ operation: string; result: string }> = [];
+  const handler = createControlHttpHandler({ descriptor: DESCRIPTOR, service,
+    captureTelemetry: (record) => { telemetry.push(record); } });
+  const server = http.createServer((req, res) => { void handler(req, res); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const headers = { authorization: `Bearer ${TOKEN}`,
+    [CONTROL_RUNTIME_ID_HEADER]: DESCRIPTOR.runtimeId,
+    [CONTROL_API_VERSION_HEADER]: '1', [CONTROL_APP_VERSION_HEADER]: DESCRIPTOR.appVersion };
+  const move = '/__tessera/control/v1/worktrees/wt_one/move';
+  const create = '/__tessera/control/v1/worktrees?projectId=p';
+  try {
+    for (const [requestPath, method, body] of [
+      [move, 'GET', undefined], [move, 'POST', '{}'], [move, 'POST', '{"collectionId":""}'],
+      [move, 'POST', '{"collectionId":7}'], [move, 'POST', '{"collectionId":"col_a","force":true}'],
+      [create, 'POST', '{"branch":"b","startPoint":"main","collectionId":""}'],
+      [create, 'POST', '{"branch":"b","startPoint":"main","collectionId":null}'],
+      [create, 'POST', '{"branch":"b","startPoint":"main","collectionId":3}'],
+    ] as const) {
+      const result = await getJson(origin, requestPath, headers, method, body);
+      assert.equal(result.status, 400, `${method} ${requestPath} ${body}`);
+      assert.equal(result.body.error.code, 'INVALID_USAGE');
+    }
+    assert.deepEqual(moves, []);
+    assert.deepEqual(created, []);
+
+    const toCollection = await getJson(origin, move, headers, 'POST', '{"collectionId":"col_a"}');
+    assert.equal(toCollection.status, 200);
+    const fromCollection = await getJson(origin, move, headers, 'POST', '{"collectionId":null}');
+    assert.deepEqual(fromCollection.body.data, { worktreeId: 'wt_one', collectionId: null });
+    assert.deepEqual(moves, [['wt_one', 'col_a'], ['wt_one', null]]);
+    assert.deepEqual(telemetry.at(-1), { operation: 'worktree_move', result: 'success' });
+
+    await getJson(origin, create, headers, 'POST', '{"branch":"b","startPoint":"main","collectionId":"col_a"}');
+    await getJson(origin, create, headers, 'POST', '{"branch":"b","startPoint":"main"}');
+    assert.deepEqual(created, ['col_a', undefined]);
   } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
 });

@@ -237,6 +237,8 @@ export interface UnifiedSession {
   archivedAt?: string;
   /** Timestamp when retention removed the physical worktree. */
   worktreeDeletedAt?: string;
+  /** When the user starred this Session; undefined when it is not a favorite. */
+  favoritedAt?: string;
 
   /**
    * CLI provider ID used for this session (e.g. 'claude-code', 'codex').

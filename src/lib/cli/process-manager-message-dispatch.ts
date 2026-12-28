@@ -38,7 +38,6 @@ interface ApplyManagedParsedMessageSideEffectOptions {
   userId: string;
   sideEffect: ParsedMessageSideEffect;
   setIsGenerating: (sessionId: string, generating: boolean) => void;
-  autoGenerateTitle: (sessionId: string, userId: string) => void;
   translateAssistantMessage: (sessionId: string, userId: string) => void;
 }
 
@@ -68,7 +67,6 @@ export function applyManagedParsedMessageSideEffect({
   userId,
   sideEffect,
   setIsGenerating,
-  autoGenerateTitle,
   translateAssistantMessage,
 }: ApplyManagedParsedMessageSideEffectOptions): void {
   switch (sideEffect.type) {
@@ -166,11 +164,7 @@ export function applyManagedParsedMessageSideEffect({
         );
       }
       return;
-    case 'auto_generate_title':
-      // Fired on every successful turn completion (all providers). Optional AI
-      // refinement self-gates to once per session; output translation gates on
-      // its own settings and per-message deduplication.
-      autoGenerateTitle(sessionId, userId);
+    case 'translate_assistant_message':
       translateAssistantMessage(sessionId, userId);
       return;
     case 'update_last_assistant_message':

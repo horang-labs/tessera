@@ -72,6 +72,9 @@ export interface ArchiveItem {
   }>;
 }
 
+/** An archive entry without the Project View lookup that only restore UI needs. */
+type ArchiveEntry = Omit<ArchiveItem, 'affectedProjectIds'>;
+
 export interface ArchiveProjectOption {
   id: string;
   displayName: string;
@@ -179,10 +182,7 @@ function isRecordedManagedWorktree(
   return worktreeManaged === true || worktreeManaged === 1 || isManagedWorktreePath(workDir);
 }
 
-async function mapChat(
-  row: SessionRow,
-  affectedProjectIds: string[],
-): Promise<ArchiveItem> {
+async function mapChat(row: SessionRow): Promise<ArchiveEntry> {
   const checkout = dbSessions.getSessionWorktreeContext(row.id);
   const workDir = checkout?.workDir ?? row.work_dir;
   const worktreeBranch = checkout?.worktreeBranch ?? row.worktree_branch;
@@ -211,7 +211,6 @@ async function mapChat(
     canRestore: hasWorktreeDependency ? worktreeStatus === 'present' : true,
     sharedWorktree: Boolean(row.task_id),
     taskId: row.task_id ?? undefined,
-    affectedProjectIds,
     sessions: [{
       id: row.id,
       title: row.title,
@@ -223,10 +222,7 @@ async function mapChat(
   };
 }
 
-async function mapTask(
-  task: TaskEntity,
-  affectedProjectIds: string[],
-): Promise<ArchiveItem> {
+async function mapTask(task: TaskEntity): Promise<ArchiveEntry> {
   const worktreeStatus = await getWorktreeStatus(task.workDir, task.worktreeDeletedAt);
   const worktreeManaged = isRecordedManagedWorktree(task.workDir, task.worktreeManaged);
   return {
@@ -248,7 +244,6 @@ async function mapTask(
     worktreeStatus,
     canRestore: Boolean(task.workDir) && worktreeStatus === 'present',
     sharedWorktree: false,
-    affectedProjectIds,
     sessions: task.sessions.map((session) => ({
       ...session,
       archived: session.archived ?? false,
@@ -256,42 +251,53 @@ async function mapTask(
   };
 }
 
-export async function listArchiveItems(options: ArchiveListOptions = {}): Promise<ArchiveListResult> {
-  const normalizedProjectId = options.projectId && options.projectId !== 'all' ? options.projectId : undefined;
-  const activeSessionIds = getActiveSessionIds();
-  const kind = options.kind ?? 'all';
-  const limit = normalizePageLimit(options.limit);
-  const offset = normalizeOffset(options.cursor);
-  const query = options.query?.trim() || undefined;
+function normalizeArchiveListOptions(options: ArchiveListOptions) {
+  return {
+    projectId: options.projectId && options.projectId !== 'all' ? options.projectId : undefined,
+    kind: options.kind ?? 'all',
+    limit: normalizePageLimit(options.limit),
+    offset: normalizeOffset(options.cursor),
+    query: options.query?.trim() || undefined,
+  };
+}
+
+/**
+ * Archive rows for cleanup work, which needs each folder's state but not the
+ * Project Views it would reappear in. Resolving those reads every Worktree's
+ * branch synchronously; over the WSL share that blocked the server for seconds
+ * on each periodic retention pass, so background callers must stay on this path.
+ */
+async function listArchiveEntries(options: ArchiveListOptions = {}): Promise<ArchiveEntry[]> {
+  const { projectId, kind, limit, offset, query } = normalizeArchiveListOptions(options);
   const pageOptions = limit === undefined
     ? { query }
     : { query, limit, offset };
-  const chatTotal = dbSessions.countArchivedChatSessions(normalizedProjectId, query);
-  const taskTotal = dbTasks.countArchivedTasks(normalizedProjectId, query);
-
   const chatRows = kind === 'task'
     ? []
-    : dbSessions.getArchivedChatSessions(normalizedProjectId, pageOptions);
+    : dbSessions.getArchivedChatSessions(projectId, pageOptions);
   const tasks = kind === 'chat'
     ? []
-    : dbTasks.getArchivedTasks(activeSessionIds, normalizedProjectId, pageOptions);
-  const taskIds = [
-    ...chatRows.flatMap((row) => row.task_id ? [row.task_id] : []),
-    ...tasks.map((task) => task.id),
-  ];
-  const affectedProjectIdsByTask = getTaskProjectViewIdsByTask(taskIds);
-  const items = [
-    ...(await Promise.all(chatRows.map((row) => mapChat(
-      row,
-      row.task_id
-        ? affectedProjectIdsByTask.get(row.task_id) ?? [row.project_id]
-        : [row.project_id],
-    )))),
-    ...(await Promise.all(tasks.map((task) => mapTask(
-      task,
-      affectedProjectIdsByTask.get(task.id) ?? [task.projectId],
-    )))),
+    : dbTasks.getArchivedTasks(getActiveSessionIds(), projectId, pageOptions);
+  return [
+    ...(await Promise.all(chatRows.map(mapChat))),
+    ...(await Promise.all(tasks.map(mapTask))),
   ].sort((a, b) => (b.archivedAt ?? b.updatedAt).localeCompare(a.archivedAt ?? a.updatedAt));
+}
+
+export async function listArchiveItems(options: ArchiveListOptions = {}): Promise<ArchiveListResult> {
+  const { projectId, kind, limit, offset, query } = normalizeArchiveListOptions(options);
+  const chatTotal = dbSessions.countArchivedChatSessions(projectId, query);
+  const taskTotal = dbTasks.countArchivedTasks(projectId, query);
+  const entries = await listArchiveEntries(options);
+  const owningTaskId = (entry: ArchiveEntry) => entry.kind === 'task' ? entry.id : entry.taskId;
+  const affectedProjectIdsByTask = getTaskProjectViewIdsByTask(
+    entries.flatMap((entry) => owningTaskId(entry) ?? []),
+  );
+  const items = entries.map((entry): ArchiveItem => ({
+    ...entry,
+    affectedProjectIds: affectedProjectIdsByTask.get(owningTaskId(entry) ?? '')
+      ?? [entry.projectId],
+  }));
   const pageTotal = kind === 'chat'
     ? chatTotal
     : kind === 'task'
@@ -453,7 +459,7 @@ export async function removeWorktreeById(worktreeId: string, userId?: string): P
 }
 
 export async function removeArchivedWorktreeById(worktreeId: string, userId?: string): Promise<void> {
-  const { items } = await listArchiveItems();
+  const items = await listArchiveEntries();
   const item = items.find((entry) => entry.worktreeId === worktreeId && !entry.sharedWorktree);
   if (!item) {
     throw new Error('Archived Worktree not found');
@@ -487,7 +493,7 @@ export async function removeArchivedWorktrees(
   userId?: string,
 ): Promise<RetentionResult> {
   const result: RetentionResult = { removed: 0, skipped: 0, attempted: 0, errors: [] };
-  const { items } = await listArchiveItems({
+  const items = await listArchiveEntries({
     projectId: options.projectId,
     query: options.query,
   });
@@ -533,7 +539,7 @@ export async function removeArchivedWorktrees(
 }
 
 async function removeArchivedWorktree(
-  item: ArchiveItem,
+  item: ArchiveEntry,
   runGit?: GitRunner,
   throwOnHandoffConflict = false,
 ): Promise<boolean> {
@@ -614,7 +620,7 @@ function assertWorktreeDeletionAllowed(worktreeId: string): void {
   );
 }
 
-function isArchivedWorktreeRetentionCandidate(item: ArchiveItem, retentionDays: number): boolean {
+function isArchivedWorktreeRetentionCandidate(item: ArchiveEntry, retentionDays: number): boolean {
   return Boolean(item.worktreeId && item.workDir)
     && !item.sharedWorktree
     && isExpired(item.archivedAt, retentionDays)
@@ -627,7 +633,7 @@ function isArchivedWorktreeRetentionCandidate(item: ArchiveItem, retentionDays: 
 export async function listExpiredArchivedWorktreeCandidates(
   retentionDays: number,
 ): Promise<Array<{ worktreeId: string; id: string; kind: ArchiveItemKind; title: string }>> {
-  const { items } = await listArchiveItems();
+  const items = await listArchiveEntries();
   const seen = new Set<string>();
   return items.flatMap((item) => {
     if (!item.worktreeId || seen.has(item.worktreeId)
@@ -643,7 +649,7 @@ export async function pruneExpiredArchivedWorktrees(
   options: { maxWorktreeAttempts?: number; worktreeIds?: ReadonlySet<string> } = {},
 ): Promise<RetentionResult> {
   const result: RetentionResult = { removed: 0, skipped: 0, attempted: 0, errors: [] };
-  const { items } = await listArchiveItems();
+  const items = await listArchiveEntries();
   const git = await createArchiveGitContext(userId);
   const visitedWorktreeIds = new Set<string>();
   const maxWorktreeAttempts = options.maxWorktreeAttempts ?? Number.POSITIVE_INFINITY;

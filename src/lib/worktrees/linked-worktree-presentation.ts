@@ -83,6 +83,7 @@ export function toLinkedWorktreeSession(
     provider: session.provider,
     taskId: task.id,
     collectionId: task.collectionId,
+    favoritedAt: session.favoritedAt,
     sortOrder: session.sortOrder,
   };
   if (!canonicalSession) return projection;
@@ -97,6 +98,8 @@ export function toLinkedWorktreeSession(
     workDir: projection.workDir,
     taskId: projection.taskId,
     collectionId: projection.collectionId,
+    // The Worktree read model is what loads a linked Session's star.
+    favoritedAt: projection.favoritedAt ?? canonicalSession.favoritedAt,
     sortOrder: projection.sortOrder,
   };
 }

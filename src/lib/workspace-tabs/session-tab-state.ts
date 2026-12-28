@@ -26,6 +26,19 @@ export function getSessionTabState(
   return result;
 }
 
+/**
+ * Full-board Peek keeps the tab workspace mounted but hidden, so its focused tab
+ * is merely open. Only the Session shown in the Peek dialog is current.
+ */
+export function getPeekSessionTabState(
+  sessionIds: readonly string[],
+  tabState: SessionTabState,
+  peekSessionId: string | null,
+): SessionTabState {
+  if (peekSessionId && sessionIds.includes(peekSessionId)) return 'current';
+  return tabState === 'current' ? 'open' : tabState;
+}
+
 /** Keep a navigation cue on the parent when the current child is capped or collapsed. */
 export function getSessionTabGroupState(
   groupState: SessionTabState,

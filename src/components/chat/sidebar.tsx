@@ -25,6 +25,7 @@ import logger from '@/lib/logger';
 import { ALL_PROJECTS_SENTINEL } from '@/lib/constants/project-strip';
 import {
   buildProjectCollectionGroups,
+  collectionGroupContainsSession,
   countRunningCollectionGroupItems,
   filterCollectionGroupsByRunning,
   getRunningCollectionGroupSessionIds,
@@ -48,14 +49,12 @@ import {
   findSidebarProject,
   selectSidebarProjectTasks,
 } from './sidebar-utils';
+import { useRevealActiveSession } from './use-reveal-active-session';
 import {
   buildProjectViewRecentWorkItems,
   buildRecentWorkItems,
 } from '@/lib/chat/recent-work';
-import {
-  getProjectIdsMissingTaskProjection,
-  loadProjectTaskProjectionsSequentially,
-} from '@/lib/tasks/project-task-projection-loading';
+import { createProjectTaskProjectionPreloader } from '@/lib/tasks/project-task-projection-loading';
 import { getSessionSelectionId } from '@/lib/constants/special-sessions';
 import { cn } from '@/lib/utils';
 import { SEGMENTED_CONTROL_SELECTED } from '@/components/ui/segmented-control';
@@ -355,7 +354,9 @@ export function Sidebar() {
   );
   const loadedTaskProjects = useTaskStore((state) => state.loadedProjects);
   const loadingTaskProjects = useTaskStore((state) => state.loadingProjectIds);
-  const allProjectsTaskLoadAttemptsRef = useRef(new Set<string>());
+  const [allProjectsTaskPreloader] = useState(() => createProjectTaskProjectionPreloader(
+    (projectId) => useTaskStore.getState().loadTasks(projectId, { setCurrent: false }),
+  ));
 
   // Load collections and tasks on mount / when selectedProject changes
   useEffect(() => {
@@ -371,26 +372,15 @@ export function Sidebar() {
 
   useEffect(() => {
     if (selectedProjectDir !== ALL_PROJECTS_SENTINEL) {
-      allProjectsTaskLoadAttemptsRef.current.clear();
+      allProjectsTaskPreloader.reset();
       return;
     }
-    const projectIds = getProjectIdsMissingTaskProjection(
-      projects,
-      loadedTaskProjects,
-      loadingTaskProjects,
-      allProjectsTaskLoadAttemptsRef.current,
-    );
-    for (const projectId of projectIds) {
-      allProjectsTaskLoadAttemptsRef.current.add(projectId);
-    }
-    let active = true;
-    void loadProjectTaskProjectionsSequentially(
-      projectIds,
-      (projectId) => useTaskStore.getState().loadTasks(projectId, { setCurrent: false }),
-      () => active,
-    );
-    return () => { active = false; };
-  }, [loadedTaskProjects, loadingTaskProjects, projects, selectedProjectDir]);
+    // No cleanup here: every load changes the loading flags and re-runs this
+    // effect, and cancelling then would strand the rest of the queue.
+    allProjectsTaskPreloader.sync(projects, loadedTaskProjects, loadingTaskProjects);
+  }, [allProjectsTaskPreloader, loadedTaskProjects, loadingTaskProjects, projects, selectedProjectDir]);
+
+  useEffect(() => () => allProjectsTaskPreloader.reset(), [allProjectsTaskPreloader]);
 
   // Collection DnD (item moves between collections + group reorder)
   const {
@@ -497,41 +487,6 @@ export function Sidebar() {
     wsClient.restartSession(sessionId);
     projectViewWorkspaceState.markSessionRead(sessionId);
   }, []);
-
-  const prevActivePanelIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (prevActivePanelIdRef.current === null) {
-      prevActivePanelIdRef.current = activePanelId;
-      return;
-    }
-    if (prevActivePanelIdRef.current === activePanelId) return;
-    prevActivePanelIdRef.current = activePanelId;
-
-    if (!selectionSessionId) return;
-
-    const scrollToSession = () => {
-      const sessionEl = document.querySelector(`[data-session-id="${selectionSessionId}"]`);
-      if (sessionEl) {
-        sessionEl.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: 'nearest' });
-        return true;
-      }
-      return false;
-    };
-
-    if (scrollToSession()) return;
-
-    let attempts = 0;
-    const maxAttempts = 5;
-    const retryId = setInterval(() => {
-      attempts++;
-      if (scrollToSession() || attempts >= maxAttempts) {
-        clearInterval(retryId);
-      }
-    }, 50);
-
-    return () => clearInterval(retryId);
-  }, [activePanelId, selectionSessionId]);
 
   const hasInitRef = useRef(false);
   useEffect(() => {
@@ -727,6 +682,88 @@ export function Sidebar() {
     allProjectSectionIds.length > 0 &&
     allProjectSectionIds.every((projectId) => !allProjectsExpandedSections[projectId]);
 
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const findCollapsedTaskId = useCallback((sessionId: string) => {
+    const listedTasks = isAllMode
+      ? Object.values(originRepresentation.tasksByProject).flat()
+      : tasks;
+    const task = listedTasks.find((candidate) => (
+      candidate.sessions.some((session) => session.id === sessionId)
+    ));
+    return task && useBoardStore.getState().collapsedTasks[task.id] ? task.id : null;
+  }, [isAllMode, originRepresentation, tasks]);
+  const expandSessionAncestors = useCallback((sessionId: string): boolean => {
+    const expandGroup = (projectId: string, groups: CollectionGroupData[] | null) => {
+      const group = groups?.find((candidate) => collectionGroupContainsSession(candidate, sessionId));
+      if (!group) return false;
+      const scopeKey = getCollectionGroupScopeKey(projectId, group);
+      if (collapsedCollections[scopeKey]) setCollectionCollapsed(scopeKey, false);
+      return true;
+    };
+    if (isAllMode) {
+      const project = originRepresentation.projects.find((candidate) => (
+        candidate.sessions.some((session) => session.id === sessionId)
+        || (originRepresentation.tasksByProject[candidate.encodedDir] ?? []).some((task) => (
+          task.sessions.some((session) => session.id === sessionId)
+        ))
+      ));
+      if (!project) return false;
+      if (!allProjectsExpandedSections[project.encodedDir]) {
+        useBoardStore.getState().setAllProjectsSectionExpanded(project.encodedDir, true);
+      }
+      // Collections and Tasks load once the section is open; the row's group is
+      // not known before that.
+      if (
+        !useTaskStore.getState().loadedProjects[project.encodedDir]
+        || (!isRunningFilterActive
+          && !useCollectionStore.getState().loadedProjects[project.encodedDir])
+      ) return false;
+      return expandGroup(project.encodedDir, buildProjectCollectionGroups(
+        project,
+        useCollectionStore.getState().collectionsByProject[project.encodedDir] ?? EMPTY_COLLECTIONS,
+        originRepresentation.tasksByProject[project.encodedDir] ?? [],
+      ));
+    }
+    return selectedProject ? expandGroup(selectedProject.encodedDir, collectionGroups) : false;
+  }, [
+    allProjectsExpandedSections,
+    collapsedCollections,
+    collectionGroups,
+    isAllMode,
+    isRunningFilterActive,
+    originRepresentation,
+    selectedProject,
+    setCollectionCollapsed,
+  ]);
+  // An All Projects section renders its rows only after both of these load.
+  const loadedCollectionProjects = useCollectionStore((state) => state.loadedProjects);
+  const revealListVersion = useMemo(
+    () => ({
+      isInitialized,
+      visibleCollectionGroups,
+      originRepresentation,
+      recentWorkItems,
+      loadedCollectionProjects,
+      loadedTaskProjects,
+    }),
+    [
+      isInitialized,
+      visibleCollectionGroups,
+      originRepresentation,
+      recentWorkItems,
+      loadedCollectionProjects,
+      loadedTaskProjects,
+    ],
+  );
+  useRevealActiveSession({
+    scrollAreaRef,
+    sessionId: selectionSessionId,
+    revealKey: [selectedProjectDir, isRunningFilterActive, activePanelId, selectionSessionId].join('|'),
+    listVersion: revealListVersion,
+    expandAncestors: expandSessionAncestors,
+    findCollapsedTaskId,
+  });
+
   return (
     <div className="h-full flex flex-col bg-(--board-bg)" data-testid="sidebar">
       {isInitialized && isAllMode ? (
@@ -769,6 +806,7 @@ export function Sidebar() {
         />
       ) : null}
       <ScrollArea
+        ref={scrollAreaRef}
         className="min-h-0 flex-1 px-1 py-2 [scrollbar-gutter:stable]"
         data-testid="sidebar-scroll-area"
         data-session-range-scope="sidebar"
@@ -788,6 +826,7 @@ export function Sidebar() {
               {!isRunningFilterActive && showRecentWork && (
                 <RecentWorkSection
                   items={recentWorkItems}
+                  showProjectNames
                   contextMenuCollections={EMPTY_COLLECTIONS}
                   projectId={ALL_PROJECTS_SENTINEL}
                   projectDir=""

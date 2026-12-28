@@ -162,7 +162,30 @@ export interface I18nMessages {
     sound: string;
     toast: string;
     aiTitleRefinement: string;
+    summary_purpose: string;
+    summary_progress: string;
+    summary_stage: string;
+    summary_remaining: string;
+    summary_sampled: string;
+    summary_running: string;
+    summary_empty: string;
     aiTitleRefinementDesc: string;
+    telegram: {
+      title: string;
+      description: string;
+      tokenLabel: string;
+      tokenHelp: string;
+      connect: string;
+      connected: string;
+      test: string;
+      testMessage: string;
+      testSent: string;
+      disconnect: string;
+      startRequired: string;
+      openBot: string;
+      invalidToken: string;
+      failed: string;
+    };
     translate: {
       title: string;
       enabled: string;
@@ -337,6 +360,9 @@ export interface I18nMessages {
       loadingOptions: string;
       providerDefaultsTitle: string;
       providerDefaultsHint: string;
+      refresh: string;
+      refreshDone: string;
+      refreshFailed: string;
       providerDefault: string;
       optionsUnavailable: string;
       unavailableOption: string;
@@ -456,6 +482,7 @@ export interface I18nMessages {
     };
     shortcutInput: {
       pressKey: string;
+      pressKeyOrWheel: string;
     };
     shortcutConflict: {
       message: string;
@@ -682,6 +709,9 @@ export interface I18nMessages {
     terminalComposerBlockedLabel: string;
     terminalSendFailed: string;
     terminalInputBar: {
+      expand: string;
+      collapse: string;
+      jumpToBottom: string;
       label: string;
       placeholder: string;
       send: string;
@@ -788,6 +818,7 @@ export interface I18nMessages {
     sessionClosed: string;
     sessionDeleted: string;
     sessionRenamed: string;
+    sessionTitleChanged: string;
     titleGenerated: string;
     noConversationYet: string;
     projectRemoved: string;
@@ -841,6 +872,8 @@ export interface I18nMessages {
     closeTab: string;
     prevTab: string;
     nextTab: string;
+    prevTabWheel: string;
+    nextTabWheel: string;
     toggleSidebar: string;
     toggleView: string;
     toggleTerminalView: string;
@@ -980,6 +1013,13 @@ export interface I18nMessages {
     openFolder: string;
     collapseAll: string;
     expandAll: string;
+    favorites: string;
+    addFavorite: string;
+    removeFavorite: string;
+    noFavorites: string;
+    noFavoritesHint: string;
+    favoriteUpdateFailed: string;
+    favoritesLoadFailed: string;
     expand: string;
     resizeHandle: string;
     collapse: string;

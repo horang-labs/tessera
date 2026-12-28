@@ -37,6 +37,8 @@ export interface SessionRow {
   deleted: number; // 0 | 1 — soft-delete flag
   task_id: string | null;
   chat_workflow_status: string | null;
+  /** When the user starred this Session; null when it is not a favorite. */
+  favorited_at?: string | null;
   collection_id: string | null;
   sort_order: number;
   created_at: string;
@@ -472,7 +474,7 @@ export function softDeleteSession(id: string): void {
  */
 export function updateSession(
   id: string,
-  patch: Partial<Pick<SessionRow, 'title' | 'has_custom_title' | 'model' | 'reasoning_effort' | 'service_tier' | 'work_dir' | 'worktree_branch' | 'worktree_managed' | 'archived' | 'archived_at' | 'worktree_deleted_at' | 'provider_state' | 'task_id' | 'chat_workflow_status' | 'collection_id'>>,
+  patch: Partial<Pick<SessionRow, 'title' | 'has_custom_title' | 'model' | 'reasoning_effort' | 'service_tier' | 'work_dir' | 'worktree_branch' | 'worktree_managed' | 'archived' | 'archived_at' | 'worktree_deleted_at' | 'provider_state' | 'task_id' | 'chat_workflow_status' | 'favorited_at' | 'collection_id'>>,
   options?: { skipTimestamp?: boolean }
 ): void {
   const db = getDb();
@@ -493,6 +495,7 @@ export function updateSession(
   if (patch.provider_state !== undefined) { sets.push('provider_state = ?'); values.push(patch.provider_state); }
   if (patch.task_id !== undefined) { sets.push('task_id = ?'); values.push(patch.task_id); }
   if (patch.chat_workflow_status !== undefined) { sets.push('chat_workflow_status = ?'); values.push(patch.chat_workflow_status); }
+  if (patch.favorited_at !== undefined) { sets.push('favorited_at = ?'); values.push(patch.favorited_at); }
   if (patch.collection_id !== undefined) { sets.push('collection_id = ?'); values.push(patch.collection_id); }
 
   if (sets.length === 0) return;
@@ -504,6 +507,30 @@ export function updateSession(
   values.push(id);
 
   db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+}
+
+export interface FavoriteSessionRow {
+  id: string;
+  title: string;
+  project_id: string;
+  project_name: string | null;
+  task_id: string | null;
+  provider: string;
+  favorited_at: string;
+}
+
+/** Starred Sessions still on screen (not deleted or archived), newest star first. */
+export function listFavoriteSessions(): FavoriteSessionRow[] {
+  return getDb().prepare(`
+    SELECT s.id, s.title, s.project_id, p.display_name AS project_name,
+      s.task_id, s.provider, s.favorited_at
+    FROM sessions s
+    LEFT JOIN tasks t ON t.id = s.task_id
+    LEFT JOIN projects p ON p.id = s.project_id
+    WHERE s.favorited_at IS NOT NULL
+      AND ${ACTIVE_SESSION_SCOPE_SQL}
+    ORDER BY s.favorited_at DESC
+  `).all() as FavoriteSessionRow[];
 }
 
 /**
@@ -945,6 +972,7 @@ export function mapSessionRowToApi(
     archived: !!row.archived,
     archivedAt: row.archived_at ?? undefined,
     worktreeDeletedAt: row.worktree_deleted_at ?? undefined,
+    favoritedAt: row.favorited_at ?? undefined,
     provider: row.provider,
     model: row.model ?? undefined,
     reasoningEffort: row.reasoning_effort ?? undefined,

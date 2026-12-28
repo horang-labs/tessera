@@ -24,6 +24,15 @@ import type {
  * 텍스트 콘텐츠 블록
  * CLI stdin 프로토콜: {"type":"text","text":"..."}
  */
+export type WorkspaceFileRequestOutcome =
+  | 'side'
+  | 'tab'
+  | 'closed'
+  | 'unsaved'
+  | 'not_open'
+  /** This window does not show the Session. */
+  | 'declined';
+
 export type TextContentBlock = {
   type: 'text';
   text: string;
@@ -145,7 +154,25 @@ export type ClientMessage =
     }
   | { type: 'terminal_close'; requestId: string; terminalId: string }
   | { type: 'subscribe_workspace_files'; requestId: string; sessionId: string; subscriberId: string }
-  | { type: 'unsubscribe_workspace_files'; requestId: string; sessionId: string; subscriberId: string };
+  | { type: 'unsubscribe_workspace_files'; requestId: string; sessionId: string; subscriberId: string }
+  /** A UI connection's answer to `session_open_request`. */
+  | { type: 'session_open_result'; requestId: string; openId: string; opened: boolean }
+  /** A UI connection's answer to `workspace_file_request`. */
+  | {
+      type: 'workspace_file_result';
+      requestId: string;
+      openId: string;
+      outcome: WorkspaceFileRequestOutcome;
+    };
+
+/** A session title changed by an agent through the Tessera CLI (progress update or rename). */
+export type SessionTitleChange = {
+  previousTitle: string;
+  /** Whether the title was pinned (user-set) before the change; undo restores exactly this. */
+  previousPinned: boolean;
+  title: string;
+  source: 'agent';
+};
 
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'dontAsk' | 'bypassPermissions';
 
@@ -465,6 +492,7 @@ export type AppServerMessage =
       seq: number;
       data: string;
     }
+  | { type: 'terminal_video'; sessionId: string; terminalId: string; surfaceId: string; path: string }
   | {
       type: 'terminal_exit';
       terminalId: string;
@@ -611,6 +639,19 @@ export type AppServerMessage =
       sessionId: string;
       isGenerating: boolean;
     }
+  /** The Tessera CLI asked the UI to show this Session; answer with `session_open_result`. */
+  | { type: 'session_open_request'; openId: string; sessionId: string }
+  /** The Tessera CLI asked the UI to show or close a file; answer with `workspace_file_result`. */
+  | {
+      type: 'workspace_file_request';
+      openId: string;
+      sessionId: string;
+      /** Workspace-relative, or absolute for a file outside the workspace. */
+      path: string;
+      action: 'open' | 'close';
+      side: boolean;
+      reveal: boolean;
+    }
   | {
       type: 'worktree_diff_stats';
       workDir: string;
@@ -670,6 +711,8 @@ export type AppServerMessage =
       taskId?: string;
       archived?: boolean;
       affectedProjectIds?: string[];
+      /** Set only when an agent/CLI actually changed the title (never for UI renames). */
+      titleChange?: SessionTitleChange;
     }
   | {
       type: 'task_mutated';

@@ -3,6 +3,7 @@ import {
   generatePublicWorktreeId,
   isGitCheckoutPath,
   readWorktreeCurrentBranch,
+  readWorktreeCurrentBranchAsync,
 } from './worktree-identity';
 import { getDb } from './database';
 
@@ -19,6 +20,9 @@ export interface CanonicalWorktree {
   filesystemPath: string | null;
   currentBranch: string | null;
 }
+
+/** Branches read ahead of a synchronous projection, keyed by Worktree ID. */
+export type WorktreeBranches = ReadonlyMap<string, string | null>;
 
 export interface VisibleProjectWorktreeView {
   id: string;
@@ -123,10 +127,43 @@ export function resolveCanonicalWorktree(
   return getWorktree(id);
 }
 
-export function getWorktree(id: string): CanonicalWorktree | undefined {
+// Leaves a libuv thread free for other file work while a slow WSL share is read.
+const BRANCH_READ_CONCURRENCY = 3;
+
+/**
+ * Read many checkouts' branches without blocking the event loop. On a Windows
+ * server every read is a WSL round trip, so a synchronous scan stalls typing.
+ */
+export async function loadWorktreeBranches(ids: Iterable<string>): Promise<WorktreeBranches> {
+  const branches = new Map<string, string | null>();
+  const select = getDb().prepare('SELECT filesystem_path FROM worktrees WHERE id = ?');
+  const pending = [...new Set(ids)].map((id) => ({
+    id,
+    filesystemPath: (select.get(id) as { filesystem_path: string | null } | undefined)?.filesystem_path,
+  }));
+  await Promise.all(Array.from({ length: BRANCH_READ_CONCURRENCY }, async () => {
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      branches.set(
+        next.id,
+        next.filesystemPath ? await readWorktreeCurrentBranchAsync(next.filesystemPath) : null,
+      );
+    }
+  }));
+  return branches;
+}
+
+/** With `branches`, never touches the checkout: an ID that was not loaded has a null branch. */
+export function getWorktree(id: string, branches?: WorktreeBranches): CanonicalWorktree | undefined {
   const row = getDb().prepare('SELECT * FROM worktrees WHERE id = ?').get(id) as
     | WorktreeRow
     | undefined;
+  if (row && branches) {
+    return {
+      id: row.id,
+      filesystemPath: row.filesystem_path,
+      currentBranch: branches.get(row.id) ?? null,
+    };
+  }
   return row ? mapWorktree(row) : undefined;
 }
 

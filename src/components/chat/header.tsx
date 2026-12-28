@@ -1,6 +1,9 @@
 'use client';
 
+import { ProviderLogoMark, getProviderBrand } from './provider-brand';
+import { SessionProjectBadge } from './session-project-badge';
 import { useState, useRef, useEffect, useCallback, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Archive,
   ArchiveRestore,
@@ -27,12 +30,11 @@ import { useI18n } from '@/lib/i18n';
 import { TaskContextMenu } from './task-context-menu';
 import { wsClient } from '@/lib/ws/client';
 import { SINGLE_PANEL_CONTENT_SHELL } from './single-panel-shell';
-import { ProviderBadge } from './provider-brand';
 import styles from './header.module.css';
 import { ShortcutTooltip } from '@/components/keyboard/shortcut-tooltip';
 import { setPanelTitleDragData } from '@/lib/dnd/panel-session-drag';
 import { MessageSearchBar } from './message-search-bar';
-import { TerminalGoalHistoryButton } from '@/components/terminal/terminal-goal-history';
+import { TerminalGoalHistoryButton, TerminalGoalHistoryPopover } from '@/components/terminal/terminal-goal-history';
 import { supportsTerminalGoal } from '@/lib/terminal/terminal-goal-support';
 import {
   CODEX_NATIVE_COMMAND_EVENT,
@@ -41,6 +43,11 @@ import {
 import { useIsSessionProcessing } from '@/hooks/use-session-processing';
 import { resolveSessionRuntimePresentation } from '@/lib/session/session-runtime-presentation';
 import { supportsTerminalChatView } from '@/lib/terminal/terminal-chat-view-support';
+import { useElectronPlatform } from '@/hooks/use-electron-platform';
+import { usePhoneViewport } from '@/hooks/use-phone-viewport';
+import { useTerminalGoalHistory } from '@/hooks/use-terminal-goal-history';
+import { usePhoneSessionActionsSlotStore } from '@/stores/phone-session-actions-slot-store';
+import { useTabStore } from '@/stores/tab-store';
 import { useTerminalViewMode } from '@/hooks/use-terminal-view-mode';
 import { useTerminalViewModeStore } from '@/stores/terminal-view-mode-store';
 import { resolveSessionBranchPresentation } from '@/lib/session/session-branch-presentation';
@@ -116,6 +123,28 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
   const [menuAnchorRect, setMenuAnchorRect] = useState<DOMRect | null>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const suppressTitleClickAfterDragRef = useRef(false);
+
+  // On a phone a lone panel's header folds into the tab bar, which already
+  // names the Session, so the two do not take a row each. Searching and
+  // renaming need the full width and bring the row back while they last. An
+  // Electron window keeps both rows: its tab bar is also the titlebar.
+  const isPhoneViewport = usePhoneViewport();
+  const electronPlatform = useElectronPlatform();
+  const actionsSlot = usePhoneSessionActionsSlotStore((state) => state.slot);
+  const isTabActive = useTabStore((state) => state.activeTabId === tabId);
+  const foldsIntoTabBar = isPhoneViewport
+    && !electronPlatform
+    && isSinglePanel
+    && !peek
+    && !search?.isOpen
+    && !isEditingTitle
+    && actionsSlot !== null;
+  const goalHistory = useTerminalGoalHistory(
+    sessionId,
+    foldsIntoTabBar && session?.kind === 'terminal' && supportsTerminalGoal(session.provider),
+  );
+  const [goalHistoryAnchor, setGoalHistoryAnchor] = useState<DOMRect | null>(null);
+  const closeGoalHistory = useCallback(() => setGoalHistoryAnchor(null), []);
 
   const handleTitleSave = () => {
     if (titleInput.trim() && session && titleInput.trim() !== session.title) {
@@ -257,6 +286,107 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
   if (!session) return null;
   const runtimePresentation = resolveSessionRuntimePresentation(session);
   const isCompact = session.kind === 'terminal';
+  const contextMenu = menuAnchorRect && (
+    <TaskContextMenu
+      anchorRect={menuAnchorRect}
+      triggerRef={moreButtonRef}
+      currentStatus={isSingleSessionTask ? currentTaskStatus : undefined}
+      isArchived={session.archived ?? false}
+      isRunning={runtimePresentation.showRunning}
+      onStatusChange={isSingleSessionTask ? handleStatusChange : undefined}
+      onStopProcess={runtimePresentation.canStop ? handleStopProcess : undefined}
+      onArchive={!session.archived ? handleArchive : undefined}
+      onUnarchive={session.archived && !session.taskId ? handleUnarchive : undefined}
+      onRename={handleRenameFromMenu}
+      onDelete={handleDelete}
+      onGenerateTitle={() => generateTitle(sessionId)}
+      onRestartProcess={runtimePresentation.canStop ? handleRestartProcess : undefined}
+      onShowGoalHistory={foldsIntoTabBar && goalHistory.length > 0
+        ? () => setGoalHistoryAnchor(menuAnchorRect)
+        : undefined}
+      onClose={handleCloseMenu}
+    />
+  );
+  const searchButton = session.kind !== 'terminal' && (
+    <button
+      type="button"
+      onClick={search?.onOpen}
+      {...telemetryClickAttributes('chat_header.search', 'chat_header')}
+      title={t('chat.search.open')}
+      aria-label={t('chat.search.open')}
+      className={cn(
+        'rounded p-0.5 transition-all duration-150',
+        'text-(--text-muted) hover:text-(--sidebar-text-active)',
+        'hover:bg-(--sidebar-hover)',
+        PHONE_TOUCH_TARGET,
+        !search && 'pointer-events-none opacity-40',
+      )}
+      data-testid="message-search-open-button"
+    >
+      <Search className="h-3.5 w-3.5" />
+    </button>
+  );
+  const moreButton = (
+    <button
+      ref={moreButtonRef}
+      onClick={handleMoreClick}
+      {...telemetryClickAttributes('chat_header.more', 'chat_header')}
+      className={cn(
+        'rounded p-0.5 transition-all duration-150',
+        'text-(--text-muted) hover:text-(--sidebar-text-active)',
+        'hover:bg-(--sidebar-hover)',
+        PHONE_TOUCH_TARGET,
+        'opacity-100'
+      )}
+      data-testid="header-more-button"
+      aria-label="More options"
+      aria-haspopup="menu"
+      aria-expanded={menuAnchorRect !== null}
+    >
+      <MoreHorizontal className="h-3.5 w-3.5" />
+    </button>
+  );
+
+  if (foldsIntoTabBar) {
+    // Background tabs stay mounted; only the one on screen may use the slot.
+    if (!isTabActive) return null;
+    const nextMode = isTerminalChatView ? 'terminal' : 'chat';
+    const nextModeLabel = nextMode === 'terminal' ? t('chat.viewAsTerminal') : t('chat.viewAsChat');
+    return createPortal(
+      <>
+        {canToggleTerminalView && (
+          <button
+            type="button"
+            onClick={() => setTerminalViewMode(sessionId, nextMode)}
+            {...telemetryClickAttributes(
+              nextMode === 'terminal' ? 'chat_header.view_mode.terminal' : 'chat_header.view_mode.chat',
+              'chat_header',
+            )}
+            title={nextModeLabel}
+            aria-label={nextModeLabel}
+            className={cn('text-(--text-secondary) active:bg-(--sidebar-hover)', PHONE_TOUCH_TARGET)}
+            data-testid="terminal-view-toggle"
+          >
+            {nextMode === 'terminal'
+              ? <Terminal className="h-4 w-4" aria-hidden="true" />
+              : <MessageSquare className="h-4 w-4" aria-hidden="true" />}
+          </button>
+        )}
+        {searchButton}
+        {moreButton}
+        {contextMenu}
+        {goalHistoryAnchor && (
+          <TerminalGoalHistoryPopover
+            history={goalHistory}
+            anchor={goalHistoryAnchor}
+            onClose={closeGoalHistory}
+          />
+        )}
+      </>,
+      actionsSlot,
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -342,12 +472,16 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
               className="group flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 text-left active:cursor-grabbing max-sm:gap-1"
               data-testid="panel-title-drag-handle"
             >
-              <ProviderBadge
-                providerId={session.provider}
-                className={cn("h-5 rounded-md px-2 text-[10px] leading-none max-sm:px-1", isCompact && styles.provider)}
-                labelClassName="hidden"
-                fullLabel={!session.provider || session.provider === 'claude-code'}
-              />
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <SessionProjectBadge session={session} />
+                <ProviderLogoMark
+                  providerId={session.provider}
+                  className="h-4 w-4 rounded"
+                  iconClassName="h-3 w-3"
+                  title={getProviderBrand(session.provider).displayName}
+                  aria-label={getProviderBrand(session.provider).displayName}
+                />
+              </span>
 
               {/* The mobile workspace tab already names this PTY session.
                   Peek has no tab, so it retains its only visible title. */}
@@ -482,25 +616,7 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
                   })}
                 </div>
               )}
-              {session.kind !== 'terminal' && (
-                <button
-                  type="button"
-                  onClick={search?.onOpen}
-                  {...telemetryClickAttributes('chat_header.search', 'chat_header')}
-                  title={t('chat.search.open')}
-                  aria-label={t('chat.search.open')}
-                  className={cn(
-                    'rounded p-0.5 transition-all duration-150',
-                    'text-(--text-muted) hover:text-(--sidebar-text-active)',
-                    'hover:bg-(--sidebar-hover)',
-                    PHONE_TOUCH_TARGET,
-                    !search && 'pointer-events-none opacity-40',
-                  )}
-                  data-testid="message-search-open-button"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                </button>
-              )}
+              {searchButton}
               </>
             )}
 
@@ -551,26 +667,7 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
               </div>
             )}
 
-            {/* More actions button */}
-            <button
-              ref={moreButtonRef}
-              onClick={handleMoreClick}
-              {...telemetryClickAttributes('chat_header.more', 'chat_header')}
-              className={cn(
-                'rounded p-0.5 transition-all duration-150',
-                'text-(--text-muted) hover:text-(--sidebar-text-active)',
-                'hover:bg-(--sidebar-hover)',
-                PHONE_TOUCH_TARGET,
-                'opacity-100'
-              )}
-              data-testid="header-more-button"
-              aria-label="More options"
-              aria-haspopup="menu"
-              aria-expanded={menuAnchorRect !== null}
-            >
-              <MoreHorizontal className="h-3.5 w-3.5" />
-            </button>
-
+            {moreButton}
           </div>
 
           {/* 세션 닫기 / 패널 닫기 버튼 */}
@@ -604,24 +701,7 @@ export function Header({ sessionId, panelId, projectViewDir, isSinglePanel = fal
       </div>
 
       {/* Context menu — rendered in portal */}
-      {menuAnchorRect && (
-        <TaskContextMenu
-          anchorRect={menuAnchorRect}
-          triggerRef={moreButtonRef}
-          currentStatus={isSingleSessionTask ? currentTaskStatus : undefined}
-          isArchived={session.archived ?? false}
-          isRunning={runtimePresentation.showRunning}
-          onStatusChange={isSingleSessionTask ? handleStatusChange : undefined}
-          onStopProcess={runtimePresentation.canStop ? handleStopProcess : undefined}
-          onArchive={!session.archived ? handleArchive : undefined}
-          onUnarchive={session.archived && !session.taskId ? handleUnarchive : undefined}
-          onRename={handleRenameFromMenu}
-          onDelete={handleDelete}
-          onGenerateTitle={() => generateTitle(sessionId)}
-          onRestartProcess={runtimePresentation.canStop ? handleRestartProcess : undefined}
-          onClose={handleCloseMenu}
-        />
-      )}
+      {contextMenu}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getSessionTabState, getSessionTabGroupState } from '../src/lib/workspace-tabs/session-tab-state';
+import { getPeekSessionTabState, getSessionTabState, getSessionTabGroupState } from '../src/lib/workspace-tabs/session-tab-state';
 import type { Tab } from '../src/types/tab';
 import type { TabPanelData } from '../src/types/panel';
 
@@ -47,4 +47,15 @@ test('expanded groups defer the current cue to a visible child, but keep it for 
   assert.equal(getSessionTabGroupState(group, visibleCurrent, false), 'current');
   assert.equal(getSessionTabGroupState('open', 'open', true), 'open');
   assert.equal(getSessionTabGroupState('closed', 'closed', true), 'closed');
+});
+
+test('board Peek ignores the hidden focused tab and marks only the peeked session current', () => {
+  const peekState = (ids: string[], peekSessionId: string | null) =>
+    getPeekSessionTabState(ids, getSessionTabState(ids, tabs, 'a', panels), peekSessionId);
+  assert.equal(peekState(['focused'], null), 'open');
+  assert.equal(peekState(['focused'], 'background'), 'open');
+  assert.equal(peekState(['background'], 'background'), 'current');
+  assert.equal(peekState(['peek-only'], 'peek-only'), 'current');
+  assert.equal(peekState(['peek-only'], null), 'closed');
+  assert.equal(peekState([], null), 'closed');
 });

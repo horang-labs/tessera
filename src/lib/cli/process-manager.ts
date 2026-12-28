@@ -862,9 +862,6 @@ export class ProcessManager {
       setIsGenerating: (targetSessionId, generating) => {
         this.setIsGenerating(targetSessionId, generating);
       },
-      autoGenerateTitle: (targetSessionId, targetUserId) => {
-        protocolAdapter.maybeAutoGenerateTitle(targetSessionId, targetUserId);
-      },
       translateAssistantMessage: (targetSessionId, targetUserId) => {
         protocolAdapter.maybeTranslateAssistantMessage(targetSessionId, targetUserId);
       },

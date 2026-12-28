@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { resolveWslDisplayPathAgainstWindowsHostedPath } from '@/lib/filesystem/path-environment';
 import { getRuntimePlatform } from '@/lib/system/runtime-platform';
@@ -63,6 +64,25 @@ export function readWorktreeCurrentBranch(filesystemPath: string): string | null
     return head.startsWith('ref: refs/heads/')
       ? head.slice('ref: refs/heads/'.length)
       : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Non-blocking counterpart for scans over many Worktrees; takes an already canonical path. */
+export async function readWorktreeCurrentBranchAsync(filesystemPath: string): Promise<string | null> {
+  const windowsStyle = isWindowsStylePath(filesystemPath);
+  if (!isHostFilesystemPathStyle(windowsStyle)) return null;
+  try {
+    let gitDir = (windowsStyle ? path.win32 : path.posix).join(filesystemPath, '.git');
+    if ((await fsp.stat(gitDir)).isFile()) {
+      const match = (await fsp.readFile(gitDir, 'utf8')).trim().match(/^gitdir:\s*(.+)$/i);
+      if (!match) return null;
+      gitDir = resolveGitPointerPath(filesystemPath, match[1]);
+    }
+    const pathModule = isWindowsStylePath(gitDir) ? path.win32 : path.posix;
+    const head = (await fsp.readFile(pathModule.join(gitDir, 'HEAD'), 'utf8')).trim();
+    return head.startsWith('ref: refs/heads/') ? head.slice('ref: refs/heads/'.length) : null;
   } catch {
     return null;
   }

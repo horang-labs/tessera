@@ -236,6 +236,7 @@ export function createDatabaseControlWorktreeCreator(options: {
           filesystemPath: worktreePath,
           creationScope,
           startPoint: request.startPoint,
+          collectionId: request.collectionId,
         });
       } catch {
         await compensateCreatedWorktree(

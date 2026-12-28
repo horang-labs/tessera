@@ -84,6 +84,8 @@ interface TaskState {
   setLinkedSessionRunning: (sessionId: string, running: boolean) => void;
   /** Mirror canonical unread state into every loaded Worktree Task summary. */
   setLinkedSessionUnreadCount: (sessionId: string, unreadCount: number) => void;
+  /** Set a linked Session's star in every loaded appearance of its Worktree Task. */
+  setLinkedSessionFavorite: (sessionId: string, favoritedAt: string | undefined) => void;
   /** Reorder child Sessions across every loaded appearance of their Worktree Task. */
   reorderLinkedSessions: (orderedIds: string[]) => string[];
   /**
@@ -212,6 +214,28 @@ function setLinkedSessionUnreadCountInList(
       ...task,
       sessions: task.sessions.map((candidate) =>
         candidate.id === sessionId ? { ...candidate, unreadCount } : candidate
+      ),
+    };
+  });
+
+  return changed ? nextTasks : tasks;
+}
+
+function setLinkedSessionFavoriteInList(
+  tasks: TaskEntity[],
+  sessionId: string,
+  favoritedAt: string | undefined,
+): TaskEntity[] {
+  let changed = false;
+  const nextTasks = tasks.map((task) => {
+    const session = task.sessions.find((candidate) => candidate.id === sessionId);
+    if (!session || session.favoritedAt === favoritedAt) return task;
+
+    changed = true;
+    return {
+      ...task,
+      sessions: task.sessions.map((candidate) =>
+        candidate.id === sessionId ? { ...candidate, favoritedAt } : candidate
       ),
     };
   });
@@ -731,6 +755,24 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           sessionId,
           unreadCount,
         );
+        if (updatedTasks === projectTasks) continue;
+        if (tasksByProject === state.tasksByProject) {
+          tasksByProject = { ...state.tasksByProject };
+        }
+        tasksByProject[projectId] = updatedTasks;
+      }
+
+      return tasks === state.tasks && tasksByProject === state.tasksByProject
+        ? state
+        : { tasks, tasksByProject };
+    }),
+
+  setLinkedSessionFavorite: (sessionId, favoritedAt) =>
+    set((state) => {
+      const tasks = setLinkedSessionFavoriteInList(state.tasks, sessionId, favoritedAt);
+      let tasksByProject = state.tasksByProject;
+      for (const [projectId, projectTasks] of Object.entries(state.tasksByProject)) {
+        const updatedTasks = setLinkedSessionFavoriteInList(projectTasks, sessionId, favoritedAt);
         if (updatedTasks === projectTasks) continue;
         if (tasksByProject === state.tasksByProject) {
           tasksByProject = { ...state.tasksByProject };

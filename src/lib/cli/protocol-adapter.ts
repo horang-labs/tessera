@@ -13,7 +13,6 @@ import {
 } from './protocol-adapter-stream';
 import {
   cleanupProtocolSessionState,
-  maybeTriggerProtocolAutoTitle,
   type ProtocolTodoSnapshot,
   storeProtocolSessionCommands,
 } from './protocol-adapter-session-state';
@@ -31,9 +30,6 @@ const LIVE_EVENT_VERSION = 1;
 
 export class ProtocolAdapter {
   private sendToUser?: (userId: string, message: ServerTransportMessage) => void;
-
-  /** Sessions that have already triggered auto-title (prevents repeated DB reads) */
-  private autoTitleTriggered = new Set<string>();
 
   /** Assistant messages already translated, keyed `${sessionId}:${messageId}` (exactly-once). */
   private translationTriggered = new Set<string>();
@@ -262,7 +258,6 @@ export class ProtocolAdapter {
     handleProtocolResultMessage({
       contextWindowSizeCache: this.contextWindowSizeCache,
       liveEventVersion: LIVE_EVENT_VERSION,
-      maybeAutoGenerateTitle: this.maybeAutoGenerateTitle.bind(this),
       msg,
       sendAppMessage: this.sendAppMessage.bind(this),
       sendReplayEvent: this.sendReplayEvent.bind(this),
@@ -272,20 +267,6 @@ export class ProtocolAdapter {
     });
   }
 
-  /**
-   * Trigger background AI title generation if eligible:
-   *  - Session has no custom title (has_custom_title=0)
-   *  - User has AI title refinement enabled in settings
-   * Fire-and-forget: errors are logged but never thrown.
-   */
-  maybeAutoGenerateTitle(sessionId: string, userId: string): void {
-    maybeTriggerProtocolAutoTitle(
-      this.autoTitleTriggered,
-      this.sendAppMessage.bind(this),
-      sessionId,
-      userId,
-    );
-  }
 
   /**
    * Trigger background EN->user-language translation of the finalized assistant message,

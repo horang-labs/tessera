@@ -1,27 +1,11 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getFilesystemPathModule } from "@/lib/filesystem/host-path";
-import { isHiddenWorkspaceRelativePath } from "./hidden-workspace-path";
+import { IGNORED_WORKSPACE_DIR_NAMES, isHiddenWorkspaceRelativePath } from "./hidden-workspace-path";
+
+export { IGNORED_WORKSPACE_DIR_NAMES };
 
 export const MAX_WORKSPACE_FILES = 20000;
-
-export const IGNORED_WORKSPACE_DIR_NAMES = new Set([
-  "node_modules",
-  ".next",
-  ".git",
-  "dist",
-  "build",
-  ".turbo",
-  "coverage",
-  ".cache",
-  ".vercel",
-  ".idea",
-  ".vscode",
-  "out",
-  "target",
-  ".venv",
-  "__pycache__",
-]);
 
 export type WorkspaceFileWalkResult = {
   /**

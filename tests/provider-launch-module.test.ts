@@ -354,7 +354,7 @@ test('persisted Claude and Codex selections reach the provider PTY argv', async 
   await launchDetached(manager, 'selected-claude');
 
   const codexShell = captured[0]?.args.join('\n') ?? '';
-  assert.match(codexShell, /exec 'codex' '--config' 'features\.daemon_auto_start=false' '--model' 'gpt-5\.6-sol'/);
+  assert.match(codexShell, /exec 'codex' '--no-daemon' '--model' 'gpt-5\.6-sol'/);
   assert.match(codexShell, /'--config' 'model_reasoning_effort="high"'/);
   assert.match(codexShell, /'--config' 'service_tier="fast"'/);
 
@@ -930,6 +930,7 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       terminalManager: manager,
       resolveAgentEnvironment: async () => 'wsl',
       resolveTesseraCliEnabled: async () => true,
+      resolveSessionProgressEnabled: async () => true,
       prepareControlCliBridge: async ({ projectId, sessionId }) => ({
         commandPath: `/home/agent/.tessera/control/${sessionId}/tessera`,
         environment: {
@@ -965,6 +966,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
       );
 
       let skillPath: string;
+      if (provider === 'claude-code') assert.match(spawned.args.join(' '), /--append-system-prompt.*tessera-session-progress/);
+      if (provider === 'codex') {
+        assert.match(fs.readFileSync(path.join(spawned.env!.CODEX_HOME!, 'AGENTS.md'), 'utf8'), /tessera-session-progress/);
+      }
       if (provider === 'claude-code') {
         const pluginDir = spawned?.args.join(' ').match(/--plugin-dir[^/]*(\/[^'\\ ]+)/)?.[1];
         assert.ok(pluginDir);
@@ -980,6 +985,10 @@ test('managed fake-provider launches discover the canonical skill in a WSL-like 
           spawned.env.OPENCODE_CONFIG_DIR,
           'skills/tessera-cli/SKILL.md',
         );
+      }
+      if (provider !== 'opencode') {
+        assert.equal(fs.readFileSync(skillPath.replace('/tessera-cli/', '/tessera-session-progress/'), 'utf8'),
+          fs.readFileSync('skills/tessera-session-progress/SKILL.md', 'utf8'));
       }
       assert.equal(
         fs.readFileSync(skillPath, 'utf8'),
@@ -1065,7 +1074,7 @@ test('fresh and resumed launches preserve each provider wrapper contract', async
       provider: 'codex',
       state: { kind: 'terminal' },
       prompt,
-      expected: /exec 'codex' '--config' 'features\.daemon_auto_start=false' '--' '-leading-option\nsecond line'/,
+      expected: /exec 'codex' '--no-daemon' '--' '-leading-option\nsecond line'/,
     },
     {
       sessionId: 'contract-opencode-fresh',
@@ -1088,7 +1097,7 @@ test('fresh and resumed launches preserve each provider wrapper contract', async
       sessionId: 'contract-codex-resume',
       provider: 'codex',
       state: { kind: 'terminal', codexSessionId: 'codex-provider-resume' },
-      expected: /exec 'codex' '--config' 'features\.daemon_auto_start=false' 'resume' 'codex-provider-resume'/,
+      expected: /exec 'codex' '--no-daemon' 'resume' 'codex-provider-resume'/,
     },
     {
       sessionId: 'contract-opencode-resume',
@@ -1145,6 +1154,53 @@ test('a WSL Claude background attach does not prepare a new plugin overlay', asy
     }
     await manager.closeSession('wsl-claude-background-attach', 'provider-launch-user');
   }
+});
+
+test('only a Claude background attach is followed through its daemon job, until it closes', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-background-activity-'));
+  const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  t.after(() => {
+    if (previousConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const providerSessionId = '772b268d-7979-4fe7-aecf-50985ccb652f';
+  fs.mkdirSync(path.join(home, 'jobs', '772b268d'), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, 'jobs', '772b268d', 'state.json'),
+    JSON.stringify({ sessionId: providerSessionId, tempo: 'active' }),
+  );
+  createTerminalSession('followed-background', 'claude-code', {
+    kind: 'terminal',
+    launched: true,
+    terminalProviderSessionId: providerSessionId,
+    terminalProviderSessionActivation: 'background',
+  });
+  createTerminalSession('unfollowed-foreground', 'claude-code');
+  const manager = createManager([]);
+  const reports: Array<{ terminalId: string; active: boolean }> = [];
+  const launcher = modules.createProviderLaunchModule({
+    terminalManager: manager,
+    // On a WSL host this is the environment that shares the server's filesystem.
+    resolveAgentEnvironment: async () => 'wsl',
+    observeBackgroundActivity: ({ terminalId, activity }) => {
+      reports.push({ terminalId, active: activity.active });
+    },
+  });
+  for (const sessionId of ['followed-background', 'unfollowed-foreground']) {
+    await launcher.launch({ sessionId, userId: 'provider-launch-user', mode: 'detached' });
+  }
+  for (let i = 0; i < 200 && reports.length === 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.deepEqual(reports[0], { terminalId: 'session-followed-background', active: true });
+  await manager.closeSession('followed-background', 'provider-launch-user');
+  const reported = reports.length;
+  await new Promise((resolve) => setTimeout(resolve, 1_300));
+  assert.equal(reports.length, reported);
+  assert.ok(reports.every((report) => report.terminalId === 'session-followed-background'));
+  await manager.closeSession('unfollowed-foreground', 'provider-launch-user');
 });
 
 test('a preparation timeout removes a Codex overlay that only lands after the gate gave up', async () => {

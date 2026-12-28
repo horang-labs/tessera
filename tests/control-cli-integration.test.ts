@@ -35,6 +35,52 @@ interface TestRuntime {
   close(): Promise<void>;
 }
 
+test('session progress uses the injected caller and round trips a partial update', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-progress-'));
+  const runtime = await startRuntime(root, 'progress', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
+  const invoke = (args: string[], id = 'caller') => runCli(
+    ['session', 'progress', ...args, '--json', '--control-descriptor', runtime.descriptor.path],
+    { TESSERA_SESSION_ID: id },
+  );
+  try {
+    const saved = await invoke(['update', '--set', 'progress=검증 통과', '--set', 'remaining=']);
+    assert.equal(saved.code, 0, saved.stdout);
+    assert.equal(JSON.parse(saved.stdout).data.card.progress, '검증 통과');
+    assert.equal(JSON.parse(saved.stdout).data.sessionId, 'caller');
+    assert.equal(JSON.parse((await invoke(['get'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(JSON.parse((await invoke(['update', '--set', 'stage=\x1b[2J'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal((await invoke(['update', '--set', 'title=a', '--set', 'title=b'])).code, 2);
+  } finally {
+    await runtime.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('notify sends one line from the calling Session and rejects malformed messages', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-notify-'));
+  const runtime = await startRuntime(root, 'notify', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
+  const invoke = (args: string[], id = 'caller') => runCli(
+    ['notify', ...args, '--json', '--control-descriptor', runtime.descriptor.path],
+    { TESSERA_SESSION_ID: id },
+  );
+  try {
+    const sent = await invoke(['빌드 끝, 테스트 2개 실패']);
+    assert.equal(sent.code, 0, sent.stdout);
+    assert.deepEqual(JSON.parse(sent.stdout).data, { sessionId: 'caller', sent: true });
+    assert.deepEqual(runtime.sessionControls, [
+      { sessionId: 'caller', kind: 'notify', value: '빌드 끝, 테스트 2개 실패' },
+    ]);
+    assert.equal((await invoke(['two', 'words'])).code, 2);
+    assert.equal(JSON.parse((await invoke(['a\nb'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['x'.repeat(301)])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['done'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(runtime.sessionControls.length, 1);
+  } finally {
+    await runtime.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the CLI stays pinned to one of two distinguishable runtimes and their Projects', async () => {
   const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-control-cli-'));
   const runtimeOne = await startRuntime(testRoot, 'one', {
@@ -65,6 +111,18 @@ test('the CLI stays pinned to one of two distinguishable runtimes and their Proj
     assert.equal(JSON.parse(statusOne.stdout).data.instanceId, runtimeOne.descriptor.descriptor.runtimeId);
     assert.equal(JSON.parse(statusTwo.stdout).data.instanceId, runtimeTwo.descriptor.descriptor.runtimeId);
     assert.notEqual(JSON.parse(statusOne.stdout).data.instanceId, JSON.parse(statusTwo.stdout).data.instanceId);
+
+    const videoArgs = ['session', 'open-video', 'phone-panel', '편집본/A 영상.mp4', '--json',
+      '--control-descriptor', runtimeOne.descriptor.path];
+    const caller = { TESSERA_SESSION_ID: 'phone-session' };
+    assert.equal((await runCli(videoArgs, caller)).code, 0);
+    assert.deepEqual(runtimeOne.sessionControls, [{
+      sessionId: 'phone-session', kind: 'open-video',
+      value: { surfaceId: 'phone-panel', path: '편집본/A 영상.mp4' },
+    }]);
+    videoArgs[3] = '../private.mp4';
+    assert.equal((await runCli(videoArgs, caller)).code, 1);
+    assert.equal(runtimeOne.sessionControls.length, 1);
 
     const listOne = await runCli([
       'project', 'list', '--json', '--control-descriptor', runtimeOne.descriptor.path,
@@ -291,6 +349,7 @@ test('the CLI creates a zero-session Worktree from exact explicit Git inputs', a
         phase: 'before',
         afterRunning: false,
       },
+      collectionId: null,
       sessions: [],
     });
 
@@ -930,6 +989,17 @@ async function startRuntime(
     runtimeDirectory: path.join(testRoot, label),
   });
   const serviceOptions = {
+    sessionNotifier: {
+      notify: async (sessionId: string, message: string) => {
+        sessionControls.push({ sessionId, kind: 'notify', value: message });
+      },
+    },
+    sessionProgress: async (sessionId: string, fields?: import('../src/lib/control/service').SessionProgressPatch) => ({
+      sessionId, title: 'Pinned', titlePinned: true, card: {
+        purpose: '', progress: '', stage: '', remaining: '', ...fields,
+        title: 'Pinned', updatedAt: new Date().toISOString(), sampled: false,
+      },
+    }),
     appVersion: PACKAGE_VERSION,
     runtimeId: descriptor.descriptor.runtimeId,
     projects: {
@@ -946,6 +1016,7 @@ async function startRuntime(
         branch: string;
         startPoint: string;
         title?: string;
+        collectionId?: string;
       }) => {
         const worktree: ControlWorktreeRecord = {
           worktreeId: `wt_created_${worktrees.length + 1}`,
@@ -955,6 +1026,7 @@ async function startRuntime(
           filesystemPath: `/worktrees/${request.branch}`,
           preparationStatus: 'succeeded',
           preparationPhase: 'before',
+          collectionId: request.collectionId ?? null,
           sessions: [],
         };
         worktrees.push(worktree);
@@ -1098,7 +1170,14 @@ async function startRuntime(
     },
   };
   const service = createControlService(serviceOptions as Parameters<typeof createControlService>[0]);
-  requestHandler = createControlHttpHandler({ descriptor: descriptor.descriptor, service });
+  requestHandler = createControlHttpHandler({
+    descriptor: descriptor.descriptor,
+    service,
+    showWorkspaceVideo: async (sessionId, surfaceId, path) => {
+      sessionControls.push({ sessionId, kind: 'open-video', value: { surfaceId, path } });
+      return true;
+    },
+  });
 
   return {
     descriptor,

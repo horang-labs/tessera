@@ -5,6 +5,11 @@ launch. Account history and authentication can be shared; daemon sockets and pro
 state cannot. Keep daemon state out of both overlay implementations and keep Codex
 in the PTY-owned runtime mode for fresh and resumed sessions.
 
+Use `--no-daemon` for both launches (supported by the 0.162.1 baseline).
+`features.daemon_auto_start=false` only disables automatic startup; it does not
+prevent attachment to an existing server and can trigger an incompatible shared
+feature settings prompt. Do not change shared daemon settings to isolate a PTY.
+
 The 0.162.1 regression escaped mocked launch tests: Codex rejected the overlay's
 `app-server-daemon` symlink and exited after Tessera had reported a successful spawn.
 Testing argument construction alone cannot detect a provider's new startup behavior.
@@ -43,7 +48,7 @@ test real authentication.
 
 ## Automation
 
-`codex-compat.yml` tests the known baseline (0.162.1) and npm `latest` on Linux and
+`codex-compat.yml` tests npm `latest` on Linux and
 native Windows. It runs on relevant pull requests, manual dispatch, and daily on the
 default branch so upstream changes can be detected without a Tessera source change.
 Failures retain evidence in Actions artifacts. This workflow must be merged to the

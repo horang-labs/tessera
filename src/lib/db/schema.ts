@@ -67,10 +67,19 @@ CREATE TABLE IF NOT EXISTS sessions (
   deleted          INTEGER NOT NULL DEFAULT 0,
   task_id          TEXT,
   chat_workflow_status TEXT,
+  favorited_at     TEXT,
   collection_id    TEXT,
   sort_order       INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS session_summaries (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  card TEXT,
+  reviewed_offset INTEGER NOT NULL DEFAULT 0,
+  lease_until INTEGER NOT NULL DEFAULT 0
 );
 
 -- Runtime intent survives server shutdown; actual liveness remains in memory.

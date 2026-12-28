@@ -69,6 +69,11 @@ import { projectViewWorkspaceState } from "@/lib/projects/project-view-workspace
 import { PHONE_VIEWPORT_BREAKPOINT } from "@/lib/viewport/phone-viewport";
 import { readUiStorageItem } from "@/lib/persistence/ui-storage";
 import { TAB_STORE_KEY } from "@/types/tab";
+import {
+  SessionLinkOpener,
+  SessionOpenRequestListener,
+  WorkspaceFileRequestListener,
+} from "@/components/session/session-open-request-listener";
 
 const SIDEBAR_RESIZE_HANDLE_WIDTH = 1;
 const GIT_PANEL_RESIZE_HANDLE_WIDTH = 1;
@@ -711,6 +716,7 @@ export function ChatLayout() {
                   aria-label="Git panel resize handle"
                   data-testid="git-panel-resize-handle"
                 >
+                  <span className="absolute inset-y-0 -left-2 -right-2" />
                   <div className="pointer-events-none transition-all duration-150 bg-(--divider) w-px h-full" />
                 </div>
               )}
@@ -734,6 +740,9 @@ export function ChatLayout() {
       </GitPanelControllerProvider>
       <SettingsPanel />
       <ToastContainer />
+      <SessionOpenRequestListener />
+      <WorkspaceFileRequestListener />
+      <SessionLinkOpener projectsLoaded={projectsLoaded} />
       <UpdateNotifier />
       <SelectionActionBar />
     </KeyboardShortcutProvider>

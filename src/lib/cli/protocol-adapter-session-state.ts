@@ -1,8 +1,6 @@
 import { processManager } from './process-manager';
-import { maybeAutoGenerateProtocolTitle } from './protocol-adapter-auto-title';
 import { extractTodoSnapshot } from './providers/claude-code/synthesize-claude-tool-result';
 import type { CliCommandInfo, PendingPermissionRequest, PendingToolCall } from './types';
-import type { AppServerMessage } from '../ws/message-types';
 
 export type ProtocolTodoSnapshot = Array<{
   content: string;
@@ -118,18 +116,4 @@ export function cleanupProtocolSessionState(
   streamState.delete(sessionId);
   contextWindowSizeCache.delete(sessionId);
   lastTodoSnapshots.delete(sessionId);
-}
-
-export function maybeTriggerProtocolAutoTitle(
-  autoTitleTriggered: Set<string>,
-  sendAppMessage: (userId: string, message: AppServerMessage) => void,
-  sessionId: string,
-  userId: string,
-): void {
-  maybeAutoGenerateProtocolTitle({
-    autoTitleTriggered,
-    sendAppMessage,
-    sessionId,
-    userId,
-  });
 }

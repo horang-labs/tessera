@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRightLeft, CircleCheck, CircleX, Eraser, History } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -100,6 +101,63 @@ function popoverPosition(anchor: DOMRect): { top: number; left: number; width: n
   return { top: anchor.bottom + 6, left, width };
 }
 
+/** The history in a popover under `anchor`, dismissed by Escape or a press outside. */
+export function TerminalGoalHistoryPopover({
+  history,
+  anchor,
+  onClose,
+  triggerRef,
+  id,
+}: {
+  history: readonly TerminalGoalHistoryEntry[];
+  anchor: DOMRect;
+  onClose: () => void;
+  /** Presses on the control that toggles the popover are left to that control. */
+  triggerRef?: RefObject<HTMLElement | null>;
+  id?: string;
+}) {
+  const { t } = useI18n();
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!popoverRef.current?.contains(target) && !triggerRef?.current?.contains(target)) onClose();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [onClose, triggerRef]);
+
+  return createPortal(
+    <div
+      ref={popoverRef}
+      id={id}
+      style={popoverPosition(anchor)}
+      className={cn(
+        'fixed z-50',
+        'max-h-[min(60vh,26rem)] overflow-y-auto rounded-md border px-3 py-2.5 text-xs shadow-lg',
+        'border-(--chat-header-border) bg-(--chat-bg)',
+      )}
+      data-testid="terminal-goal-history-popover"
+    >
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-(--text-muted)">
+        {t('terminalGoal.history.title')}
+      </div>
+      <TerminalGoalHistoryList history={history} />
+    </div>,
+    document.body,
+  );
+}
+
 /**
  * Session-header button for the history. Shown only once the session has an
  * ended goal, so sessions that never used `/goal` gain nothing.
@@ -116,34 +174,15 @@ export const TerminalGoalHistoryButton = memo(function TerminalGoalHistoryButton
   // screen on a phone, where the button sits mid-row.
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const open = anchor !== null;
-  const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setAnchor(null);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAnchor(null);
-    };
-    const close = () => setAnchor(null);
-    document.addEventListener('pointerdown', handlePointerDown, true);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', close);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown, true);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', close);
-    };
-  }, [open]);
+  const close = useCallback(() => setAnchor(null), []);
 
   if (!history.length) return null;
   const label = open ? t('terminalGoal.history.close') : t('terminalGoal.history.open');
 
   return (
-    <div ref={rootRef} className="relative flex items-center">
+    <div className="relative flex items-center">
       <button
         ref={buttonRef}
         type="button"
@@ -166,21 +205,13 @@ export const TerminalGoalHistoryButton = memo(function TerminalGoalHistoryButton
         <span className="text-[10px] leading-none tabular-nums">{history.length}</span>
       </button>
       {anchor && (
-        <div
+        <TerminalGoalHistoryPopover
+          history={history}
+          anchor={anchor}
+          onClose={close}
+          triggerRef={buttonRef}
           id={popoverId}
-          style={popoverPosition(anchor)}
-          className={cn(
-            'fixed z-50',
-            'max-h-[min(60vh,26rem)] overflow-y-auto rounded-md border px-3 py-2.5 text-xs shadow-lg',
-            'border-(--chat-header-border) bg-(--chat-bg)',
-          )}
-          data-testid="terminal-goal-history-popover"
-        >
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-(--text-muted)">
-            {t('terminalGoal.history.title')}
-          </div>
-          <TerminalGoalHistoryList history={history} />
-        </div>
+        />
       )}
     </div>
   );

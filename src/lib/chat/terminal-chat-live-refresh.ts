@@ -43,46 +43,64 @@ const restaleWhileInFlight = new Set<string>();
  * vanish until the turn ends. These are re-appended after every refresh and
  * dropped as soon as the transcript actually contains them.
  */
-const pendingSends = new Map<string, EnhancedMessage[]>();
+const pendingSends = new Map<string, PendingTerminalChatSend[]>();
+
+/**
+ * An optimistic send plus the canonical user turns already on screen when it
+ * was sent. Those turns predate the send, so none of them can confirm it.
+ *
+ * This is deliberately not a timestamp comparison: the pending timestamp comes
+ * from the browser's clock and the transcript's from the agent's, and a phone
+ * whose clock runs a few hundred milliseconds ahead of the server never matched,
+ * leaving the prompt on screen twice for the whole TTL.
+ */
+export interface PendingTerminalChatSend {
+  message: EnhancedMessage;
+  knownUserMessageIds: ReadonlySet<string>;
+}
 
 /** Stops a send from lingering forever if its turn never lands in the transcript. */
 const PENDING_SEND_TTL_MS = 10 * 60_000;
+
+const PENDING_MESSAGE_ID_PREFIX = 'terminal-chat-pending-';
 
 function normalizeForMatch(content: unknown): string {
   return typeof content === 'string' ? content.trim() : '';
 }
 
+function isCanonicalUserText(message: EnhancedMessage): boolean {
+  return message.type === 'text'
+    && message.role === 'user'
+    && !message.id.startsWith(PENDING_MESSAGE_ID_PREFIX);
+}
+
 /**
- * Drops optimistic sends once a newer canonical user turn contains the text the
- * chat overlay pasted. The PTY may already hold a draft, so the provider can
- * record `draft + sent text` rather than the sent text verbatim.
+ * Drops optimistic sends once a canonical user turn that was not on screen at
+ * send time contains the text the chat overlay pasted. The PTY may already hold
+ * a draft, so the provider can record `draft + sent text` rather than the sent
+ * text verbatim.
  *
  * Canonical messages are consumed one-to-one so one transcript turn cannot
  * accidentally confirm several queued sends with the same suffix.
  */
 export function reconcilePendingTerminalChatMessages(
-  pendingMessages: EnhancedMessage[],
+  pendingSendsForSession: PendingTerminalChatSend[],
   serverMessages: EnhancedMessage[],
-): EnhancedMessage[] {
-  const unmatchedServerUserMessages = serverMessages.filter(
-    (message) => message.type === 'text' && message.role === 'user',
-  );
+): PendingTerminalChatSend[] {
+  const unmatchedServerUserMessages = serverMessages.filter(isCanonicalUserText);
 
-  return pendingMessages.filter((pendingMessage) => {
+  return pendingSendsForSession.filter(({ message: pendingMessage, knownUserMessageIds }) => {
     const pendingText = normalizeForMatch(
       (pendingMessage as { content?: unknown }).content,
     );
-    const pendingTimestamp = Date.parse(pendingMessage.timestamp);
-    if (!pendingText || !Number.isFinite(pendingTimestamp)) return true;
+    if (!pendingText) return true;
 
     const matchIndex = unmatchedServerUserMessages.findIndex((serverMessage) => {
+      if (knownUserMessageIds.has(serverMessage.id)) return false;
       const serverText = normalizeForMatch(
         (serverMessage as { content?: unknown }).content,
       );
-      const serverTimestamp = Date.parse(serverMessage.timestamp);
-      return Number.isFinite(serverTimestamp)
-        && serverTimestamp >= pendingTimestamp
-        && (serverText === pendingText || serverText.endsWith(pendingText));
+      return serverText === pendingText || serverText.endsWith(pendingText);
     });
 
     if (matchIndex === -1) return true;
@@ -102,25 +120,37 @@ export function registerPendingTerminalChatMessage(
   submittedAt: string,
 ): void {
   const message: EnhancedMessage = {
-    id: `terminal-chat-pending-${Date.now()}`,
+    id: `${PENDING_MESSAGE_ID_PREFIX}${Date.now()}`,
     type: 'text',
     role: 'user',
     content: text,
     timestamp: submittedAt,
   };
+  const chatStore = useChatStore.getState();
+  const knownUserMessageIds = new Set(
+    (chatStore.messages.get(sessionId) ?? [])
+      .filter(isCanonicalUserText)
+      .map((entry) => entry.id),
+  );
+  const send: PendingTerminalChatSend = { message, knownUserMessageIds };
 
   const queue = pendingSends.get(sessionId) ?? [];
-  queue.push(message);
+  queue.push(send);
   pendingSends.set(sessionId, queue);
-  useChatStore.getState().addMessage(sessionId, message);
+  chatStore.addMessage(sessionId, message);
 
   setTimeout(() => {
     const current = pendingSends.get(sessionId);
     if (!current) return;
-    const remaining = current.filter((entry) => entry !== message);
+    const remaining = current.filter((entry) => entry !== send);
     if (remaining.length) pendingSends.set(sessionId, remaining);
     else pendingSends.delete(sessionId);
   }, PENDING_SEND_TTL_MS).unref?.();
+}
+
+/** Unconfirmed sends for a session, oldest first. */
+export function readPendingTerminalChatSends(sessionId: string): readonly PendingTerminalChatSend[] {
+  return pendingSends.get(sessionId) ?? [];
 }
 
 /**
@@ -140,7 +170,9 @@ function mergePendingMessages(
   if (stillPending.length) pendingSends.set(sessionId, stillPending);
   else pendingSends.delete(sessionId);
 
-  return stillPending.length ? [...serverMessages, ...stillPending] : serverMessages;
+  return stillPending.length
+    ? [...serverMessages, ...stillPending.map((entry) => entry.message)]
+    : serverMessages;
 }
 
 /** True only while this session is actually being shown as a read-only chat. */

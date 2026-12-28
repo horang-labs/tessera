@@ -15,6 +15,8 @@ import {
   FONT_SCALE_OPTIONS,
 } from '@/lib/settings/provider-defaults';
 
+import { SessionSummaryHover } from '@/components/chat/session-summary-hover';
+
 export const metadata: Metadata = {
   title: 'Tessera',
   description: 'Multi-provider chat development tool',
@@ -76,6 +78,7 @@ export default function RootLayout({
       <body>
         <RendererConsoleBridge />
         <I18nHtmlLang />
+        <SessionSummaryHover />
         <ThemeInitializer />
         <TelemetryProvider />
         {children}

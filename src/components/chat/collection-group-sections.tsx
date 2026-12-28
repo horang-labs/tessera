@@ -2,7 +2,7 @@
 
 import { getSessionTabGroupState } from '@/lib/workspace-tabs/session-tab-state';
 import { useSessionTabState } from '@/hooks/use-session-tab-state';
-import { SessionTabLabel } from './session-tab-label';
+import { SidebarRowTitle } from './sidebar-row-title';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
@@ -19,6 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Star,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
@@ -66,6 +67,12 @@ import {
   WorkflowMessageSquareIcon,
 } from './work-item-primitives';
 import { CollectionMoveSubmenu } from './collection-move-submenu';
+import {
+  FILLED_STAR_PROPS,
+  SESSION_FAVORITE_COLOR_CLASS,
+  SessionFavoriteMark,
+  toggleSessionFavorite,
+} from './session-favorite-controls';
 import { DiffStatsBadge } from './diff-stats-badge';
 import { TaskPreparationBadge } from '@/components/task/task-preparation-view';
 import { ProviderLogoMark } from './provider-brand';
@@ -82,6 +89,7 @@ import { resolveSessionRuntimePresentation } from '@/lib/session/session-runtime
 import {
   SIDEBAR_TREE_CHEVRON,
   SIDEBAR_TREE_CHILD_INDENT,
+  SIDEBAR_TREE_FIRST_LINE_SLOT,
   SIDEBAR_TREE_INDENT_GUIDE,
   SIDEBAR_TREE_LEADING_SLOT,
   SIDEBAR_TREE_ROW_GUTTER,
@@ -271,6 +279,7 @@ export function CollectionHeaderMenu({
 export function CollectionContextMenu({
   menu,
   projectViewId,
+  favoriteSessionId,
   collections,
   onClose,
   onRename,
@@ -285,6 +294,8 @@ export function CollectionContextMenu({
 }: {
   menu: ContextMenuState;
   projectViewId: string;
+  /** Session the Favorite item toggles; omitted where the row has no single Session. */
+  favoriteSessionId?: string;
   collections?: Collection[];
   onClose: () => void;
   onRename?: () => void;
@@ -301,6 +312,9 @@ export function CollectionContextMenu({
   const { t } = useI18n();
   const fallbackCollections = useCollectionStore((state) => state.collections);
   const menuCollections = collections ?? fallbackCollections;
+  // The star is a property of the Session itself, whichever Project view shows it.
+  const favoriteSession = useProjectViewSession(favoriteSessionId);
+  const isFavorite = Boolean(favoriteSession?.favoritedAt);
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: menu.y, left: menu.x });
 
@@ -456,6 +470,27 @@ export function CollectionContextMenu({
           </>
         )}
 
+        {favoriteSessionId && (
+          <button
+            {...telemetryClickAttributes('task.favorite_toggle', 'workspace_list')}
+            className={menuItemClass}
+            onClick={() => {
+              onClose();
+              void toggleSessionFavorite(favoriteSessionId, !isFavorite, t('sidebar.favoriteUpdateFailed'));
+            }}
+            data-testid="ctx-toggle-favorite"
+          >
+            <Star
+              {...(isFavorite ? FILLED_STAR_PROPS : {})}
+              className={cn(
+                'h-3.5 w-3.5 shrink-0',
+                isFavorite ? SESSION_FAVORITE_COLOR_CLASS : 'text-(--text-muted)',
+              )}
+            />
+            <span>{isFavorite ? t('sidebar.removeFavorite') : t('sidebar.addFavorite')}</span>
+          </button>
+        )}
+
         {onGenerateTitle && (
           <button
             {...telemetryClickAttributes('task.generate_title', 'workspace_list')}
@@ -586,6 +621,7 @@ function SubSessionRow({
   });
   const hasCanonicalUnread = useProjectViewSessionUnread(sess.id);
   const hasUnread = !isActive && hasCanonicalUnread;
+  const isFavorite = Boolean(liveSession?.favoritedAt ?? sess.favoritedAt);
   const asUnifiedSession = useCallback(
     () => toLinkedWorktreeSession(task, sess, liveSession),
     [liveSession, sess, task],
@@ -628,6 +664,9 @@ function SubSessionRow({
   }, [isRenaming, sess.id, reorder]);
 
   const dropPosition = reorder?.indicatorFor(sess.id) ?? null;
+  const hoverActionFadeStyle = getSidebarHoverActionFadeStyle(
+    getSidebarActionSurface({ isActive: tabState === 'current', isSelected }),
+  );
 
   return (
     <div
@@ -675,7 +714,8 @@ function SubSessionRow({
         event.stopPropagation();
         onContextMenu?.(event, 'chat', sess.id, collectionId, true);
       }}
-      data-session-id={sess.id}
+      data-summary-session={sess.id}
+        data-session-id={sess.id}
       data-session-range-id={sess.id}
       data-testid={`collection-subsession-${sess.id}`}
       data-drop-position={dropPosition ?? undefined}
@@ -688,9 +728,14 @@ function SubSessionRow({
           )}
         />
       )}
-      <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
+      {/* Leaf rows have no chevron, so the star takes its slot instead of title width. */}
+      <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
+        {isFavorite && (
+          <SessionFavoriteMark testId={`collection-subsession-favorite-mark-${sess.id}`} />
+        )}
+      </span>
       {showProviderIcons ? (
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           <ProviderLogoMark
             providerId={sess.provider}
             className={COLLECTION_PROVIDER_MARK_CLASS}
@@ -709,7 +754,7 @@ function SubSessionRow({
           />
         </span>
       ) : (
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           <ItemStatusIndicator
             isProcessing={isProcessing}
             isAwaitingUser={isAwaitingUser}
@@ -734,19 +779,13 @@ function SubSessionRow({
           className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] text-(--sidebar-text-active) outline-none"
         />
       ) : (
-        hasGoalTicker ? (
-          // The title keeps its own width; the goal text takes the room left,
-          // or its own line under the title when that room is too narrow.
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'} className="session-tab-title goal-title min-w-0 flex-initial truncate">{sess.title}</span>
-            <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />
-          </span>
-        ) : (
-          <span data-session-tab-current={tabState === 'current'} className="session-tab-title min-w-0 flex-1 truncate">{sess.title}</span>
-        )
+        <SidebarRowTitle
+          title={sess.title}
+          tabState={tabState}
+          className={hasGoalTicker ? 'goal-title' : undefined}
+          ticker={hasGoalTicker && <GoalTitleTicker sessionIds={subSessionIds} variant="inline" />}
+        />
       )}
-
-      {!isRenaming && <SessionTabLabel state={tabState} />}
 
       {!isRenaming && (
         // Row actions.
@@ -755,70 +794,95 @@ function SubSessionRow({
         // carries them via onContextMenu), and the kebab itself is always
         // visible. Hover on touch is unreliable and, when it does fire on tap,
         // races the row's own onClick that opens the session.
+        // Desktop actions overlay the row, as on Task and Chat rows: taking layout
+        // space on hover would narrow the title and re-wrap it onto a second line.
         <div className={cn(
-          'flex shrink-0 items-center gap-0.5',
-          // Keep revealed actions in the flex layout so the title truncates
-          // before them instead of painting underneath the buttons.
-          !isHovered && 'sm:hidden',
+          'flex shrink-0 items-center',
+          'sm:absolute sm:inset-y-0 sm:right-0 sm:justify-end sm:rounded-r-md sm:pr-1.5 sm:transition-opacity sm:duration-150',
+          runtimePresentation.canStop ? 'sm:w-20' : 'sm:w-16',
+          isHovered
+            ? 'sm:opacity-100 sm:pointer-events-auto'
+            : 'sm:opacity-0 sm:pointer-events-none',
         )}>
-          {runtimePresentation.canStop && onStopProcess && (
-            <StopProcessButton
-              telemetryControl="task.stop"
+          <div
+            aria-hidden
+            className="absolute inset-0 rounded-r-md max-sm:hidden"
+            style={hoverActionFadeStyle}
+          />
+          <div className="relative flex items-center gap-0.5">
+            {runtimePresentation.canStop && onStopProcess && (
+              <StopProcessButton
+                telemetryControl="task.stop"
+                telemetrySurface="workspace_list"
+                onClick={handleStopProcess}
+                className={cn(
+                  'max-sm:hidden rounded p-0.5 text-(--error) transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--error)_10%,transparent)] active:scale-90',
+                  isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                )}
+                testId={`collection-subsession-quick-stop-${sess.id}`}
+              />
+            )}
+            {onArchive && (
+              <ArchiveConfirmButton
+                telemetryControl="task.archive_toggle"
+                telemetrySurface="workspace_list"
+                isConfirming={isConfirmingArchive}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  handleArchiveClick();
+                }}
+                className={cn(
+                  'max-sm:hidden rounded p-0.5 transition-all duration-150',
+                  isConfirmingArchive
+                    ? 'bg-[color-mix(in_srgb,var(--success)_10%,transparent)] text-(--success)'
+                    : 'text-(--text-muted) hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:text-(--accent)',
+                  isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                )}
+                testId={`collection-subsession-quick-archive-${sess.id}`}
+                confirmTitle="Click again to archive"
+                idleTitle="Archive"
+              />
+            )}
+            <OverflowMenuButton
+              telemetryControl="task.menu.open"
               telemetrySurface="workspace_list"
-              onClick={handleStopProcess}
-              className={cn(
-                'max-sm:hidden rounded p-0.5 text-(--error) transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--error)_10%,transparent)] active:scale-90',
-                isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
-              )}
-              testId={`collection-subsession-quick-stop-${sess.id}`}
-            />
-          )}
-          {onArchive && (
-            <ArchiveConfirmButton
-              telemetryControl="task.archive_toggle"
-              telemetrySurface="workspace_list"
-              isConfirming={isConfirmingArchive}
+              buttonRef={moreRef}
               onClick={(event) => {
                 event.stopPropagation();
-                event.preventDefault();
-                handleArchiveClick();
+                onContextMenu?.(event, 'chat', sess.id, collectionId, true);
               }}
+              size="compact"
               className={cn(
-                'max-sm:hidden rounded p-0.5 transition-all duration-150',
-                isConfirmingArchive
-                  ? 'bg-[color-mix(in_srgb,var(--success)_10%,transparent)] text-(--success)'
-                  : 'text-(--text-muted) hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:text-(--accent)',
-                isHovered ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                'shrink-0 text-(--text-muted) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
+                // Always available on phone; desktop keeps the hover-reveal.
+                'max-sm:opacity-100',
+                isHovered ? 'sm:opacity-100' : 'sm:opacity-0 sm:pointer-events-none',
               )}
-              testId={`collection-subsession-quick-archive-${sess.id}`}
-              confirmTitle="Click again to archive"
-              idleTitle="Archive"
             />
-          )}
-          <OverflowMenuButton
-            telemetryControl="task.menu.open"
-            telemetrySurface="workspace_list"
-            buttonRef={moreRef}
-            onClick={(event) => {
-              event.stopPropagation();
-              onContextMenu?.(event, 'chat', sess.id, collectionId, true);
-            }}
-            size="compact"
-            className={cn(
-              'shrink-0 text-(--text-muted) hover:bg-(--sidebar-hover) hover:text-(--sidebar-text-active)',
-              // Always available on phone; desktop keeps the hover-reveal.
-              'max-sm:opacity-100',
-              isHovered ? 'sm:opacity-100' : 'sm:opacity-0 sm:pointer-events-none',
-            )}
-          />
+          </div>
         </div>
       )}
     </div>
   );
 }
 
+function ItemProjectLabel({ label, testId }: { label?: string; testId: string }) {
+  if (!label) return null;
+  return (
+    <span
+      className="block min-w-0 basis-full truncate text-[0.6875rem] leading-snug text-(--text-secondary)"
+      title={label}
+      data-testid={testId}
+    >
+      {label}
+    </span>
+  );
+}
+
 export function TaskItemRow({
   task,
+  displaySessions,
   activeSessionId,
   onSessionClick,
   onSessionDoubleClick,
@@ -840,6 +904,7 @@ export function TaskItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   task: TaskEntity;
   activeSessionId: string | null;
@@ -864,6 +929,10 @@ export function TaskItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Sessions to list under the Worktree; defaults to all of `task.sessions`. */
+  displaySessions?: TaskSession[];
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const { t } = useI18n();
   const [isHovered, setIsHovered] = useState(false);
@@ -876,7 +945,7 @@ export function TaskItemRow({
   const toggleTaskCollapse = useBoardStore((state) => state.toggleTaskCollapse);
   const isExpandable = density === 'expanded';
   const isExpanded = isExpandable && !isCollapsed;
-  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, task.sessions);
+  const { visibleSessions, hiddenCount, showToggle, revealed, toggle } = useSubSessionCap(task.id, displaySessions ?? task.sessions);
   const subSessionReorder = useSubSessionReorder(task.id, task.sessions);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const activePanelSessionId = usePanelStore((state) => {
@@ -925,6 +994,15 @@ export function TaskItemRow({
   const resolvedTaskSessionsById = new Map(
     resolvedTaskSessions.map((session) => [session.id, session]),
   );
+  // Only a composite row stands for a single Session, so only it carries a star;
+  // an expanded Worktree header leaves favorites to its Session rows.
+  const canFavorite = density === 'composite' && Boolean(primarySessionId) && !isPending;
+  const isFavorite = canFavorite && primarySessionId
+    ? Boolean(
+      resolvedTaskSessionsById.get(primarySessionId)?.favoritedAt
+        ?? task.sessions[0]?.favoritedAt,
+    )
+    : false;
   const hasVisibleRuntimeSession = taskSessionIds.some((id) => {
     const snapshot = task.sessions.find((session) => session.id === id);
     const session = resolvedTaskSessionsById.get(id) ?? snapshot;
@@ -1140,6 +1218,7 @@ export function TaskItemRow({
           event.preventDefault();
           onContextMenu(event, 'task', task.id, task.collectionId ?? null);
         }}
+        data-summary-session={task.sessions.length === 1 ? task.sessions[0]?.id : undefined}
         data-session-id={task.sessions[0]?.id}
         // Only a composite row stands for its Session; an expanded header
         // selects the Worktree and its Sessions are the rows below it.
@@ -1149,7 +1228,7 @@ export function TaskItemRow({
         aria-current={isTaskActive || tabState === 'current' ? 'true' : undefined}
         data-testid={`collection-task-${task.id}`}
       >
-        <span className={SIDEBAR_TREE_TWISTIE_SLOT}>
+        <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {isExpandable && (
             <button
               {...telemetryClickAttributes('collection.task.toggle_collapse', 'workspace_list')}
@@ -1167,9 +1246,12 @@ export function TaskItemRow({
               <ChevronRight className={cn(SIDEBAR_TREE_CHEVRON, isExpanded && 'rotate-90')} />
             </button>
           )}
+          {!isExpandable && isFavorite && (
+            <SessionFavoriteMark testId={`collection-task-favorite-mark-${task.id}`} />
+          )}
         </span>
         {/* Pending, preparation, and ready states share one slot so the title stays put. */}
-        <span className={SIDEBAR_TREE_LEADING_SLOT}>
+        <span className={cn(SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {hasPreparationBadge ? (
             <TaskPreparationBadge
               sessionId={density === 'composite' ? primarySessionId ?? null : null}
@@ -1213,53 +1295,38 @@ export function TaskItemRow({
           ) : null}
         </span>
 
-        <div className="min-w-0 flex-1">
-          {isRenaming ? (
-            <InlineRenameInput
-              telemetrySurface="workspace_list"
-              inputRef={renameInputRef}
-              value={renameValue}
-              onValueChange={setRenameValue}
-              onConfirm={confirmRename}
-              onCancel={cancelRename}
-              className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
-            />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'}
-              className={cn(
-                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
-                isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title'
-              )}
-              style={
-                isGeneratingTitle || isPending
-                  ? getTitleGeneratingStyle(task.id)
-                  : undefined
-              }
-            >
-              {task.title}
-            </span>
-            <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />
-            </span>
-          )}
-        </div>
-
-        {!isRenaming && <SessionTabLabel state={tabState} grouped={isExpanded} />}
-
-        {/* Diff stats + worktree mark grouped tight on the trailing edge: a
-            single gap to the title, minimal internal spacing, so the title keeps
-            as much width as possible. Worktree stays pinned last so it never
-            shifts when the diff appears or changes digit count. */}
-        {!isRenaming && (
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
-              isHovered ? 'opacity-0' : 'opacity-100',
+        {isRenaming ? (
+          <InlineRenameInput
+            telemetrySurface="workspace_list"
+            inputRef={renameInputRef}
+            value={renameValue}
+            onValueChange={setRenameValue}
+            onConfirm={confirmRename}
+            onCancel={cancelRename}
+            className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
+          />
+        ) : (
+          <SidebarRowTitle
+            title={task.title}
+            tabState={tabState}
+            grouped={isExpanded}
+            className={cn(isGeneratingTitle || isPending ? 'title-generating' : hasActiveGoal && 'goal-title')}
+            style={isGeneratingTitle || isPending ? getTitleGeneratingStyle(task.id) : undefined}
+            ticker={hasActiveGoal && <GoalTitleTicker sessionIds={taskSessionIds} variant="inline" />}
+            trailing={(
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-1 transition-opacity duration-150',
+                  isHovered ? 'opacity-0' : 'opacity-100',
+                )}
+              >
+                <DiffStatsBadge stats={task.diffStats} className="gap-0.5 text-[0.625rem] max-sm:hidden" />
+                {showProviderIcons && renderWorktreeMark(false)}
+              </span>
             )}
           >
-            <DiffStatsBadge stats={task.diffStats} className="max-sm:hidden" />
-            {showProviderIcons && renderWorktreeMark(false)}
-          </span>
+            <ItemProjectLabel label={projectLabel} testId={`collection-task-project-${task.id}`} />
+          </SidebarRowTitle>
         )}
 
         <div
@@ -1434,6 +1501,7 @@ export function ChatItemRow({
   onStopProcess,
   disableDnd,
   allowPanelSessionDnd,
+  projectLabel,
 }: {
   session: UnifiedSession;
   activeSessionId: string | null;
@@ -1454,6 +1522,8 @@ export function ChatItemRow({
   onStopProcess?: (sessionId: string) => void;
   disableDnd?: boolean;
   allowPanelSessionDnd?: boolean;
+  /** Owning Project name, shown under the title where rows from several Projects mix. */
+  projectLabel?: string;
 }) {
   const isActive = session.id === activeSessionId;
   const tabState = useSessionTabState(session.id);
@@ -1482,9 +1552,11 @@ export function ChatItemRow({
   // Desktop shows Git stats for chats backed by a changed worktree. Phone keeps
   // that badge hidden so the always-visible overflow action has enough room.
   const showTrailingDiff = !!session.diffStats && session.diffStats.changedFiles > 0;
-  const showTrailingBubble = showProviderIcons;
+  // An uncolored bubble says nothing the row does not, so only a workflow status earns the width.
+  const showTrailingBubble = showProviderIcons && Boolean(workflowColor && workflowIconFill);
   const hasCanonicalUnread = useProjectViewSessionUnread(session.id);
   const hasUnread = !isActive && hasCanonicalUnread;
+  const isFavorite = Boolean(liveSession ? liveSession.favoritedAt : session.favoritedAt);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const {
     isConfirmingArchive,
@@ -1570,13 +1642,18 @@ export function ChatItemRow({
           event.preventDefault();
           onContextMenu(event, 'chat', session.id, session.collectionId ?? null);
         }}
+        data-summary-session={session.id}
         data-session-id={session.id}
         data-session-range-id={session.id}
         data-item-id={session.id}
         data-testid={`collection-chat-${session.id}`}
       >
-        <span aria-hidden className={SIDEBAR_TREE_TWISTIE_SLOT} />
-        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT)}>
+        <span className={cn(SIDEBAR_TREE_TWISTIE_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
+          {isFavorite && (
+            <SessionFavoriteMark testId={`collection-chat-favorite-mark-${session.id}`} />
+          )}
+        </span>
+        <span className={cn('relative', SIDEBAR_TREE_LEADING_SLOT, SIDEBAR_TREE_FIRST_LINE_SLOT)}>
           {showProviderIcons ? (
             <ProviderLogoMark
               providerId={session.provider}
@@ -1611,66 +1688,45 @@ export function ChatItemRow({
           />
         </span>
 
-        <div className="min-w-0 flex-1">
-          {isRenaming ? (
-            <InlineRenameInput
-              telemetrySurface="workspace_list"
-              inputRef={renameInputRef}
-              value={renameValue}
-              onValueChange={setRenameValue}
-              onConfirm={confirmRename}
-              onCancel={cancelRename}
-              className="w-full border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
-            />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span data-session-tab-current={tabState === 'current'}
-              className={cn(
-                'session-tab-title block min-w-0 flex-initial truncate text-[0.8125rem] leading-snug text-(--sidebar-text-active)',
-                isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title'
-              )}
-              style={
-                isGeneratingTitle
-                  ? getTitleGeneratingStyle(session.id)
-                  : undefined
-              }
-            >
-              {session.title}
-            </span>
-            <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />
-            </span>
-          )}
-        </div>
-
-        {!isRenaming && <SessionTabLabel state={tabState} />}
-
-        {/* Desktop retains the worktree diff. When a provider logo occupies the
-            leading slot, keep chat identity on the trailing edge as well. */}
-        {!isRenaming && (showTrailingDiff || showTrailingBubble) && (
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 transition-opacity duration-150',
-              'max-sm:opacity-100',
-              isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
+        {isRenaming ? (
+          <InlineRenameInput
+            telemetrySurface="workspace_list"
+            inputRef={renameInputRef}
+            value={renameValue}
+            onValueChange={setRenameValue}
+            onConfirm={confirmRename}
+            onCancel={cancelRename}
+            className="min-w-0 flex-1 border-b border-(--accent) bg-transparent text-[0.8125rem] font-medium text-(--sidebar-text-active) outline-none caret-(--accent)"
+          />
+        ) : (
+          <SidebarRowTitle
+            title={session.title}
+            tabState={tabState}
+            className={cn(isGeneratingTitle ? 'title-generating' : hasActiveGoal && 'goal-title')}
+            style={isGeneratingTitle ? getTitleGeneratingStyle(session.id) : undefined}
+            ticker={hasActiveGoal && <GoalTitleTicker sessionIds={chatSessionIds} variant="inline" />}
+            trailing={(showTrailingDiff || showTrailingBubble) && (
+              <span
+                className={cn(
+                  'flex shrink-0 items-center gap-1 transition-opacity duration-150',
+                  'max-sm:opacity-100',
+                  isHovered ? 'sm:opacity-0' : 'sm:opacity-100',
+                )}
+              >
+                <DiffStatsBadge stats={session.diffStats} className="gap-0.5 text-[0.625rem] max-sm:hidden" />
+                {showTrailingBubble && workflowColor && workflowIconFill && (
+                  <WorkflowMessageSquareIcon
+                    className="h-3.5 w-3.5 opacity-95"
+                    style={{ color: workflowColor }}
+                    fillColor={workflowIconFill}
+                    testId={`collection-chat-status-bubble-${session.id}`}
+                  />
+                )}
+              </span>
             )}
           >
-            <DiffStatsBadge stats={session.diffStats} className="max-sm:hidden" />
-            {showTrailingBubble && (
-              workflowColor && workflowIconFill ? (
-                <WorkflowMessageSquareIcon
-                  className="h-3.5 w-3.5 opacity-95"
-                  style={{ color: workflowColor }}
-                  fillColor={workflowIconFill}
-                  testId={`collection-chat-status-bubble-${session.id}`}
-                />
-              ) : (
-                <MessageSquare
-                  className="h-3.5 w-3.5 text-(--text-secondary) opacity-80"
-                  data-testid={`collection-chat-status-bubble-${session.id}`}
-                />
-              )
-            )}
-          </span>
+            <ItemProjectLabel label={projectLabel} testId={`collection-chat-project-${session.id}`} />
+          </SidebarRowTitle>
         )}
 
         <div

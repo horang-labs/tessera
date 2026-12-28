@@ -28,7 +28,8 @@ import {
 // creation, and each accepted prompt — every fetch doubles as a usage beacon (the
 // Worker counts arrivals): X-Tessera-Event says which trigger it was, and a random
 // install_id + host info ride along in production — no PII. Local development,
-// explicit Electron test instances, and debug builds do not contact the Worker.
+// explicit Electron test instances, and debug builds do not contact the Worker, except
+// when the user presses refresh in Settings: that request carries no install or host info.
 
 const CACHE_FILE = 'model-config.json';
 const FETCH_TIMEOUT_MS = 10_000;
@@ -48,11 +49,29 @@ export interface CachedModelConfig {
 }
 
 /** What triggered a config fetch — the Worker records it as the usage-count dimension. */
-export type ModelConfigFetchReason = 'launch' | 'session' | 'prompt';
+export type ModelConfigFetchReason = 'launch' | 'session' | 'prompt' | 'manual';
 
-let activeConfig: CachedModelConfig | null = null;
-let diskLoadPromise: Promise<void> | null = null;
-let inFlightRefresh: Promise<{ changed: boolean }> | null = null;
+export interface ModelConfigRefreshResult {
+  changed: boolean;
+  /** False when the Worker was not reached or its answer was unusable. */
+  ok: boolean;
+}
+
+interface ModelConfigState {
+  activeConfig: CachedModelConfig | null;
+  diskLoadPromise: Promise<void> | null;
+  inFlightRefresh: Promise<ModelConfigRefreshResult> | null;
+}
+
+// On globalThis because the server entrypoint and Next route handlers load separate
+// copies of this module: a refresh in one must reach the list the other serves.
+const STATE_KEY = Symbol.for('tessera.modelConfig');
+const stateGlobal = globalThis as unknown as Record<symbol, ModelConfigState | undefined>;
+const state: ModelConfigState = (stateGlobal[STATE_KEY] ??= {
+  activeConfig: null,
+  diskLoadPromise: null,
+  inFlightRefresh: null,
+});
 
 // ── normalization (remote input is untrusted → coerce into strict option shapes) ──
 
@@ -203,22 +222,22 @@ async function writeDiskCache(config: CachedModelConfig): Promise<void> {
 
 /** Sync read used by buildClaudeSessionOptions(). Empty until a config has loaded. */
 export function getClaudeModelOptions(): ProviderModelOption[] {
-  return activeConfig?.models ?? [];
+  return state.activeConfig?.models ?? [];
 }
 
 /** Idempotent: load the disk cache into the store once. No network. */
 export function ensureRemoteModelConfigLoaded(): Promise<void> {
-  if (!diskLoadPromise) {
-    diskLoadPromise = readDiskCache()
+  if (!state.diskLoadPromise) {
+    state.diskLoadPromise = readDiskCache()
       .then((disk) => {
         // Don't clobber a fresher config already set by a concurrent refresh.
-        if (disk && !activeConfig) activeConfig = disk;
+        if (disk && !state.activeConfig) state.activeConfig = disk;
       })
       .catch((error) => {
         logger.warn({ error }, 'model-config: disk cache load failed');
       });
   }
-  return diskLoadPromise;
+  return state.diskLoadPromise;
 }
 
 /**
@@ -231,11 +250,11 @@ export function ensureRemoteModelConfigLoaded(): Promise<void> {
  */
 export async function ensureModelConfigReady(): Promise<void> {
   await ensureRemoteModelConfigLoaded();
-  if (inFlightRefresh) {
-    await inFlightRefresh;
+  if (state.inFlightRefresh) {
+    await state.inFlightRefresh;
     return;
   }
-  if (!activeConfig) {
+  if (!state.activeConfig) {
     await refreshRemoteModelConfig('launch');
   }
 }
@@ -253,11 +272,14 @@ async function buildRequestHeaders(
     Accept: 'application/json',
     'User-Agent': 'Tessera model-config fetcher',
     'X-Tessera-Event': reason,
+  };
+  if (reason === 'manual') return headers;
+  Object.assign(headers, {
     'X-Tessera-Version': hostInfo.appVersion,
     'X-Tessera-Platform': String(hostInfo.platform),
     'X-Tessera-Arch': String(hostInfo.arch),
     'X-Tessera-Channel': hostInfo.channel,
-  };
+  });
   if (reason === 'prompt') {
     headers['X-Tessera-Provider'] = normalizeTelemetryProvider(dimensions.provider);
     headers['X-Tessera-Source'] = normalizeTelemetryPromptSource(dimensions.source);
@@ -278,7 +300,7 @@ async function buildRequestHeaders(
 
 /**
  * Network refresh + usage beacon (`reason` = what triggered it). Returns whether the
- * active model list changed. Never rejects — all failures resolve to { changed: false }.
+ * active model list changed. Never rejects — all failures resolve to { changed: false, ok: false }.
  * Deliberately NOT de-duplicated: every call is one beacon event, so a session created
  * while the launch fetch is still in flight must still send its own request.
  */
@@ -290,11 +312,11 @@ export function refreshRemoteModelConfig(
     source?: TelemetryPromptSource;
     formFactor?: TelemetryFormFactor;
   } = {},
-): Promise<{ changed: boolean }> {
+): Promise<ModelConfigRefreshResult> {
   const promise = doRefresh(reason, deps, dimensions);
-  inFlightRefresh = promise;
+  state.inFlightRefresh = promise;
   void promise.finally(() => {
-    if (inFlightRefresh === promise) inFlightRefresh = null;
+    if (state.inFlightRefresh === promise) state.inFlightRefresh = null;
   });
   return promise;
 }
@@ -307,14 +329,14 @@ async function doRefresh(
     source?: TelemetryPromptSource;
     formFactor?: TelemetryFormFactor;
   },
-): Promise<{ changed: boolean }> {
+): Promise<ModelConfigRefreshResult> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const hostInfo = deps.hostInfo ?? getServerHostInfo();
   await ensureRemoteModelConfigLoaded();
-  if (hostInfo.telemetryDisabledByEnv) return { changed: false };
+  if (hostInfo.telemetryDisabledByEnv && reason !== 'manual') return { changed: false, ok: false };
 
   const headers = await buildRequestHeaders(hostInfo, reason, dimensions);
-  if (activeConfig?.etag) headers['If-None-Match'] = activeConfig.etag;
+  if (state.activeConfig?.etag) headers['If-None-Match'] = state.activeConfig.etag;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -325,36 +347,36 @@ async function doRefresh(
       signal: controller.signal,
     });
 
-    if (response.status === 304) return { changed: false };
+    if (response.status === 304) return { changed: false, ok: true };
     if (!response.ok) {
       logger.warn({ status: response.status }, 'model-config: refresh returned non-ok status');
-      return { changed: false };
+      return { changed: false, ok: false };
     }
 
     const extracted = extractClaudeModels(await response.json());
     if (!extracted) {
       logger.warn('model-config: refresh payload invalid, keeping current list');
-      return { changed: false };
+      return { changed: false, ok: false };
     }
 
     const etag = response.headers.get('etag');
     const changed =
-      !activeConfig || activeConfig.etag !== etag || activeConfig.version !== extracted.version;
+      !state.activeConfig || state.activeConfig.etag !== etag || state.activeConfig.version !== extracted.version;
 
-    activeConfig = {
+    state.activeConfig = {
       version: extracted.version,
       etag,
       models: extracted.models,
       fetchedAt: new Date().toISOString(),
     };
-    await writeDiskCache(activeConfig).catch((error) => {
+    await writeDiskCache(state.activeConfig).catch((error) => {
       logger.warn({ error }, 'model-config: disk cache write failed');
     });
 
-    return { changed };
+    return { changed, ok: true };
   } catch (error) {
     logger.warn({ error }, 'model-config: refresh error, keeping current list');
-    return { changed: false };
+    return { changed: false, ok: false };
   } finally {
     clearTimeout(timeout);
   }
@@ -362,8 +384,8 @@ async function doRefresh(
 
 /** Test-only: reset module state between cases. */
 export function __resetRemoteModelConfigForTests(): void {
-  activeConfig = null;
-  diskLoadPromise = null;
-  inFlightRefresh = null;
+  state.activeConfig = null;
+  state.diskLoadPromise = null;
+  state.inFlightRefresh = null;
   rmSync(getCachePath(), { force: true });
 }

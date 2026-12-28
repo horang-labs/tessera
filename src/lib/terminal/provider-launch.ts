@@ -1,4 +1,7 @@
+import { PROGRESS_INSTRUCTIONS } from './tessera-control-skill';
+
 export interface ProviderTerminalLaunchInput {
+  progress?: boolean;
   providerId: string;       // 'claude-code' | 'codex' | 'opencode'
   sessionId: string;        // claude provider id (new sessions use Tessera id). codex는 argv에 안 씀.
   resume: boolean;          // claude: --resume vs --session-id / codex: resume 유무
@@ -96,6 +99,7 @@ export function buildProviderTerminalLaunch(input: ProviderTerminalLaunchInput):
         ...(input.reasoningEffort === 'max' ? ['--effort', 'max'] : []),
         '--settings',
         buildClaudeSettingsJson(input.settingsJson, input.reasoningEffort),
+        ...(input.progress ? ['--append-system-prompt', PROGRESS_INSTRUCTIONS] : []),
         ...(input.claudePluginDir ? ['--plugin-dir', input.claudePluginDir] : []),
         ...(input.initialPrompt !== undefined ? ['--', input.initialPrompt] : []),
       ],
@@ -104,10 +108,12 @@ export function buildProviderTerminalLaunch(input: ProviderTerminalLaunchInput):
 
   if (input.providerId === 'codex') {
     // Tessera owns this PTY's lifetime and per-launch hooks/environment. A
-    // detached Codex daemon would outlive both the PTY and its overlay. Use a
-    // config override instead of --no-daemon so older CLIs can ignore the key.
+    // detached Codex daemon would outlive both the PTY and its overlay.
+    // Disabling daemon_auto_start still allows connecting to an existing server
+    // and can trigger a shared-feature compatibility prompt. --no-daemon bypasses
+    // that server entirely (supported by the 0.162.1 compatibility baseline).
     const selectionArgs = [
-      '--config', 'features.daemon_auto_start=false',
+      '--no-daemon',
       ...buildCodexSelectionArgs(input),
     ];
     // 신규는 세션식별 인자 없음(codex가 rollout id 자체 발급).

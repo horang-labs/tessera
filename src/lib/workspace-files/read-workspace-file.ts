@@ -200,6 +200,16 @@ function inferLanguage(filePath: string): string {
   return aliases[ext] ?? ext ?? 'text';
 }
 
+/** Cheap change check for a file tab the workspace watcher does not cover. */
+export async function statWorkspaceFile(
+  root: string,
+  rawPath: string,
+): Promise<{ mtimeMs: number; size: number }> {
+  const { absolutePath } = await resolveRequestedFile(root, rawPath);
+  const { mtimeMs, size } = await withFsDeadline(fs.stat(absolutePath));
+  return { mtimeMs, size };
+}
+
 export async function readWorkspaceFileResponse({
   raw,
   rawPath,

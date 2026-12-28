@@ -5,6 +5,7 @@ import { getAgentEnvironment } from '../cli/spawn-cli';
 import { processManager } from '../cli/process-manager';
 import * as dbSessions from '../db/sessions';
 import logger from '../logger';
+import { noteServerActivity } from '../event-loop-stall-log';
 import { refreshSessionDiffStateSoon } from '../git/session-diff-refresh';
 import { bindTerminalSender } from '../terminal/shared-terminal-manager';
 import { isPreparationTerminalId } from '../projects/preparation-terminal-id';
@@ -29,6 +30,8 @@ import {
   TerminalSessionRuntimeNotRunningError,
 } from '../terminal/terminal-manager';
 import { workspaceFileWatchManager } from '../workspace-files/workspace-file-watch-manager';
+import { resolveSessionOpenResponse } from './session-open-requests';
+import { resolveWorkspaceFileResponse } from './workspace-file-requests';
 import type { ClientMessage, ServerTransportMessage } from './message-types';
 import type { CliProvider, ProviderMeta } from '../cli/providers/types';
 import { resolveSessionWorkspaceRoot } from '../session/session-workspace-root';
@@ -82,6 +85,7 @@ export function logReceivedClientTransportMessage(
   userId: string,
   message: ClientMessage,
 ): void {
+  noteServerActivity(`ws ${message.type}`)();
   logger.debug({
     userId,
     type: message.type,
@@ -863,6 +867,18 @@ export async function routeClientTransportMessage({
         sessionId: message.sessionId,
         subscriberId: message.subscriberId,
       });
+      return;
+
+    case 'workspace_file_result':
+      if (typeof message.openId === 'string') {
+        resolveWorkspaceFileResponse(userId, message.openId, message.outcome);
+      }
+      return;
+
+    case 'session_open_result':
+      if (typeof message.openId === 'string' && typeof message.opened === 'boolean') {
+        resolveSessionOpenResponse(userId, message.openId, message.opened);
+      }
       return;
 
       default:

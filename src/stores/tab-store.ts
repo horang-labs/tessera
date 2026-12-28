@@ -218,6 +218,7 @@ function toRuntimeTab(t: PersistedTab, fallbackProjectDir: string | null): Tab {
     projectDir: inferPersistedTabProjectDir(t, fallbackProjectDir),
     title: t.title,
     isPreview: t.isPreview ?? false,
+    ...(t.memberProjectDirs ? { memberProjectDirs: t.memberProjectDirs } : {}),
   };
 }
 
@@ -292,6 +293,80 @@ function normalizeActiveTabIdsByScope(value: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(value).filter((entry) => typeof entry[1] === 'string'));
 }
 
+/**
+ * Projects whose Sessions a global tab holds, or null when it holds none (or
+ * they are unknown), in which case the tab belongs everywhere.
+ */
+function resolveMemberProjectDirs(tab: Tab, tabData: TabPanelData | undefined): string[] | null {
+  const members = new Set<string>();
+  for (const panel of Object.values(tabData?.panels ?? {})) {
+    if (!panel.sessionId) continue;
+    const sessionId = getSpecialSessionSourceSessionId(panel.sessionId)
+      ?? (isSpecialSession(panel.sessionId) ? null : panel.sessionId);
+    if (!sessionId) continue;
+    const session = projectViewWorkspaceState.resolveSession(sessionId);
+    // Not loaded yet: what was recorded at the last save is more complete.
+    if (!session) return tab.memberProjectDirs ?? null;
+    members.add(session.originProjectId);
+    // A linked Worktree's Session is listed in other Projects too.
+    for (const projectDir of projectViewWorkspaceState.getAffectedProjectViewIds({ sessionId })) {
+      members.add(projectDir);
+    }
+  }
+  return members.size > 0 ? [...members] : null;
+}
+
+function isGlobalTabInScope(
+  tab: Tab,
+  tabData: TabPanelData | undefined,
+  projectDir: string | null,
+): boolean {
+  if (!projectDir || isAllProjectsScope(projectDir)) return true;
+  return resolveMemberProjectDirs(tab, tabData)?.includes(projectDir) ?? true;
+}
+
+/** Global tabs the given scope leaves out, as opposed to tabs the user closed. */
+function getHiddenGlobalTabIds(
+  globalState: ProjectTabState | null,
+  visibleTabs: Tab[],
+  projectDir: string | null,
+): string[] {
+  if (!projectDir || isAllProjectsScope(projectDir)) return [];
+  const visibleIds = new Set(visibleTabs.map((tab) => tab.id));
+  return getStateTabs(globalState).map((tab) => tab.id).filter((id) => !visibleIds.has(id));
+}
+
+/** Put hidden global tabs back beside the visible ones when saving a scope. */
+function retainHiddenGlobalTabs(
+  state: TabStoreState,
+  visible: ProjectTabState | null,
+): ProjectTabState | null {
+  const visibleIds = new Set(state.tabs.map((tab) => tab.id));
+  const hiddenIds = new Set(state.hiddenGlobalTabIds);
+  const previous = state.globalTabState;
+  const hiddenTabs = getStateTabs(previous)
+    .filter((tab) => hiddenIds.has(tab.id) && !visibleIds.has(tab.id));
+  if (!previous || hiddenTabs.length === 0) return visible;
+
+  const tabs = [...(visible?.tabs ?? []), ...hiddenTabs];
+  const activeTabId = visible?.activeTabId
+    ?? (hiddenTabs.some((tab) => tab.id === previous.activeTabId)
+      ? previous.activeTabId
+      : hiddenTabs[0]!.id);
+  return {
+    tabs,
+    activeTabId,
+    lruTabIds: normalizeLruForTabs(visible?.lruTabIds, tabs, activeTabId),
+    tabPanelSnapshots: {
+      ...Object.fromEntries(hiddenTabs.flatMap((tab) => {
+        const snapshot = previous.tabPanelSnapshots?.[tab.id];
+        return snapshot ? [[tab.id, snapshot]] : [];
+      })),
+      ...visible?.tabPanelSnapshots,
+    },
+  };
+}
+
 function getVisibleTabs(
   projectStates: Record<string, ProjectTabState>,
   globalState: ProjectTabState | null,
@@ -299,7 +374,9 @@ function getVisibleTabs(
   tabOrderIdsByScope: Record<string, string[]> = {},
   preferredActiveTabId?: string | null,
 ): Tab[] {
-  const globalTabs = getStateTabs(globalState);
+  const globalTabs = getStateTabs(globalState).filter((tab) => (
+    isGlobalTabInScope(tab, globalState?.tabPanelSnapshots?.[tab.id], projectDir)
+  ));
   const visibleTabs = isAllProjectsScope(projectDir)
     ? [
       ...globalTabs,
@@ -604,7 +681,8 @@ function saveVisibleTabsToScopedStates(
 
   for (const tab of state.tabs) {
     if (tab.projectDir === null) {
-      globalTabs.push(tab);
+      const memberProjectDirs = resolveMemberProjectDirs(tab, panelStore.tabPanels[tab.id]);
+      globalTabs.push(memberProjectDirs ? { ...tab, memberProjectDirs } : tab);
       continue;
     }
     const existing = projectTabs.get(tab.projectDir) ?? [];
@@ -629,12 +707,12 @@ function saveVisibleTabsToScopedStates(
   const globalActiveTabId = state.activeTabId && globalTabs.some((tab) => tab.id === state.activeTabId)
     ? state.activeTabId
     : state.globalTabState?.activeTabId;
-  const globalTabState = buildStateFromTabs(
+  const globalTabState = retainHiddenGlobalTabs(state, buildStateFromTabs(
     globalTabs,
     panelStore,
     globalActiveTabId,
     state.lruTabIds,
-  );
+  ));
 
   return {
     projectTabStates,
@@ -658,6 +736,7 @@ function toPersistedTab(tab: Tab, snapshot: TabPanelData | undefined): Persisted
     snapshot: snapshot ?? createEmptySnapshot(uuidv4()),
     title: tab.title,
     isPreview: tab.isPreview,
+    ...(tab.memberProjectDirs ? { memberProjectDirs: tab.memberProjectDirs } : {}),
   };
 }
 
@@ -739,6 +818,7 @@ export const useTabStore = create<TabStore>()((set, get) => ({
   lruTabIds: [initialTabId],
   projectTabStates: {},
   globalTabState: null,
+  hiddenGlobalTabIds: [],
   tabOrderIdsByScope: {},
   activeTabIdsByScope: {},
   currentProjectDir: null,
@@ -1551,6 +1631,7 @@ export const useTabStore = create<TabStore>()((set, get) => ({
         lruTabIds: [tab.id],
         projectTabStates: {},
         globalTabState: null,
+        hiddenGlobalTabIds: [],
         tabOrderIdsByScope: {},
         activeTabIdsByScope: {},
         currentProjectDir: null,
@@ -1625,6 +1706,7 @@ export const useTabStore = create<TabStore>()((set, get) => ({
         ),
         projectTabStates: nextProjectTabStates,
         globalTabState: nextGlobalTabState,
+        hiddenGlobalTabIds: getHiddenGlobalTabIds(nextGlobalTabState, visibleTabs, currentProjectDir),
         tabOrderIdsByScope,
         currentProjectDir,
         activeTabIdsByScope,
@@ -1884,6 +1966,7 @@ export const useTabStore = create<TabStore>()((set, get) => ({
       lruTabIds: normalizeLruForTabs([activeTabId], visibleTabs, activeTabId),
       projectTabStates,
       globalTabState,
+      hiddenGlobalTabIds: getHiddenGlobalTabIds(globalTabState, visibleTabs, projectDir),
       tabOrderIdsByScope,
       currentProjectDir: projectDir,
       activeTabIdsByScope,
@@ -1931,10 +2014,11 @@ export const useTabStore = create<TabStore>()((set, get) => ({
     if (visibleTabs.length === 0) {
       const { tab, panelData } = createEmptyTab(null);
       globalTabState = {
-        tabs: [tab],
+        // Global tabs of other Projects are only hidden here, not gone.
+        tabs: [...getStateTabs(globalTabState), tab],
         activeTabId: tab.id,
         lruTabIds: [tab.id],
-        tabPanelSnapshots: { [tab.id]: panelData },
+        tabPanelSnapshots: { ...globalTabState?.tabPanelSnapshots, [tab.id]: panelData },
       };
       visibleTabs = [tab];
     }
@@ -1954,6 +2038,7 @@ export const useTabStore = create<TabStore>()((set, get) => ({
       lruTabIds: normalizeLruForTabs([activeTabId], visibleTabs, activeTabId),
       projectTabStates: restProjectStates,
       globalTabState,
+      hiddenGlobalTabIds: getHiddenGlobalTabIds(globalTabState, visibleTabs, currentProjectDir),
       tabOrderIdsByScope: restTabOrderIdsByScope,
       activeTabIdsByScope: restActiveTabIdsByScope,
       currentProjectDir,

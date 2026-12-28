@@ -29,6 +29,11 @@ import { snapshotTelemetryStartupDataState } from './src/lib/telemetry/server-st
 import { setModelConfigBroadcast, triggerModelConfigRefresh } from './src/lib/model-config/refresh';
 import { ensureRemoteModelConfigLoaded } from './src/lib/model-config/remote-config';
 import logger from './src/lib/logger';
+import {
+  describeRequest,
+  noteServerActivity,
+  startEventLoopStallLog,
+} from './src/lib/event-loop-stall-log';
 import { getServerPort } from './src/lib/server-port';
 import { handleHookRequest } from './src/lib/cli/hook-receiver';
 import { warmWindowsConptyOnce } from './src/lib/terminal/windows-conpty-warmup';
@@ -52,6 +57,7 @@ loadEnvConfig(dir, dev, console, true);
 snapshotTelemetryStartupDataState();
 
 async function startServer() {
+  startEventLoopStallLog();
   await initDatabase();
   // A preparation PTY does not survive the app, so any status still claiming to
   // be running describes a process that is gone — and a worktree that may be
@@ -92,6 +98,7 @@ async function startServer() {
   // Attach request handler after Next.js is prepared
   server.on('request', (req, res) => {
     attachRemoteAddressHeader(req);
+    res.once('close', noteServerActivity(describeRequest(req.method, req.url)));
     const pathname = req.url?.split('?')[0] ?? '';
     if (pathname === CONTROL_ROUTE_PREFIX || pathname.startsWith(`${CONTROL_ROUTE_PREFIX}/`)) {
       res.writeHead(404).end();

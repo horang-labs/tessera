@@ -634,3 +634,23 @@ function restoreEnv(name: string, value: string | undefined): void {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
+
+test('progress instructions preserve account guidance with a blank override and a same-name skill', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-progress-overlay-'));
+  try {
+    const account = path.join(home, '.codex');
+    const skill = path.join(account, 'skills/tessera-session-progress');
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), 'account skill');
+    fs.writeFileSync(path.join(account, 'AGENTS.override.md'), '  \n');
+    fs.writeFileSync(path.join(account, 'AGENTS.md'), 'Project conventions');
+    const output = runScript(buildWslCodexOverlayCreateScript('progress', b64('{}'), process.env, true, true), home);
+    const overlay = readWslOverlayReport(output, 'TESSERA_OVERLAY')!;
+    const content = fs.readFileSync(path.join(overlay, 'AGENTS.md'), 'utf8');
+    assert.match(content, /^Project conventions[\s\S]*tessera-session-progress/);
+    assert.equal(fs.readFileSync(path.join(account, 'AGENTS.md'), 'utf8'), 'Project conventions');
+    assert.equal(fs.readFileSync(path.join(skill, 'SKILL.md'), 'utf8'), 'account skill');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

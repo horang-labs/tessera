@@ -53,11 +53,13 @@ export async function prepareManagedProviderLaunchResources(options: {
     ...(callerContext.worktreeId ? { worktreeId: callerContext.worktreeId } : {}),
   });
 
+  const provider = dbSessions.getSession(options.sessionId)?.provider;
+  const progress = settings.notifications.aiTitleRefinement && (provider === 'codex' || provider === 'claude-code');
   let overlay: ManagedSkillOverlay | undefined;
   try {
     overlay = getRuntimePlatform() === 'win32' && agentEnvironment === 'wsl'
-      ? await createManagedSkillOverlayInWsl(options.sessionId)
-      : createManagedSkillOverlay(options.sessionId);
+      ? await createManagedSkillOverlayInWsl(options.sessionId, process.env, progress)
+      : createManagedSkillOverlay(options.sessionId, progress);
   } catch (error) {
     await bridge.dispose().catch(() => undefined);
     throw error;
@@ -72,6 +74,7 @@ export async function prepareManagedProviderLaunchResources(options: {
     managedLaunch: {
       environment,
       guestEnvironment,
+      sessionProgress: progress,
       skillOverlay: {
         rootDir: overlay.rootDir,
         skillsDir: overlay.skillsDir,

@@ -1402,7 +1402,7 @@ export class ClaudeCodeProtocolParser {
     if (!raw.is_error) {
       results.push({
         serverMessage: null,
-        sideEffect: { type: 'auto_generate_title' },
+        sideEffect: { type: 'translate_assistant_message' },
       });
     }
 

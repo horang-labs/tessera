@@ -67,10 +67,32 @@ function readTimestamp(record: Record<string, any>): string {
  * scaffolding). Those are not user speech and must not render as user messages —
  * but a tool_result carried inside one is genuine agent output and stays visible.
  */
+/**
+ * Prose Claude Code delivers to the model as a user turn although no person
+ * typed it. Recent CLIs stamp `origin`, but the teammate relay does not, and
+ * transcripts older than `origin` carry none of it — so the text is the only
+ * signal left for those.
+ */
+const NON_HUMAN_USER_TEXT_PREFIXES = [
+  '<task-notification>',
+  'Another Claude session sent a message:',
+  '<teammate-message',
+  '<agent-message',
+];
+
 function isInjectedUserTurn(record: Record<string, any>): boolean {
-  return record.isMeta === true
-    || record.isSynthetic === true
-    || record.isCompactSummary === true;
+  if (record.isMeta === true || record.isSynthetic === true || record.isCompactSummary === true) {
+    return true;
+  }
+  // Background-task completions, peer-session messages and the like are
+  // recorded as user turns with a non-human origin.
+  const originKind = isRecord(record.origin) ? record.origin.kind : undefined;
+  return typeof originKind === 'string' && originKind !== 'human';
+}
+
+function isNonHumanUserText(text: string): boolean {
+  const trimmed = text.trimStart();
+  return NON_HUMAN_USER_TEXT_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
 }
 
 const COMMAND_NAME_PATTERN = /<command-name>([\s\S]*?)<\/command-name>/;
@@ -290,7 +312,7 @@ function decodeUserRecord(
   const injected = isInjectedUserTurn(record);
 
   if (typeof content === 'string') {
-    if (injected || !content.trim()) return [];
+    if (injected || !content.trim() || isNonHumanUserText(content)) return [];
     return decodeLocalCommandText(content, timestamp) ?? [{
       v: HISTORY_VERSION,
       type: 'user_message',
@@ -329,7 +351,7 @@ function decodeUserRecord(
     }
   }
 
-  if (!injected && text.trim()) {
+  if (!injected && text.trim() && !isNonHumanUserText(text)) {
     const localCommand = decodeLocalCommandText(text, timestamp);
     events.push(...(localCommand ?? [{
       v: HISTORY_VERSION,

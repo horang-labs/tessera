@@ -39,8 +39,8 @@ function createSharedState(): SharedTerminalManagerState {
       });
     },
     {
-      onSessionRuntimeStateChange: ({ sessionId, terminalId, userId, running }) => {
-        recordSessionRuntime({ sessionId, userId, running });
+      onSessionRuntimeStateChange: ({ sessionId, terminalId, userId, running, unexpectedExit }) => {
+        recordSessionRuntime({ sessionId, userId, running, unexpectedExit });
         state.sendToUser?.(userId, {
           type: 'terminal_session_runtime',
           sessionId,
