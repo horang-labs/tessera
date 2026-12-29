@@ -14,6 +14,7 @@ import { applyImmediateSessionTitle } from '@/lib/session/immediate-session-titl
 import {
   CLAUDE_LIFECYCLE_EVENTS,
   claudeHookLifecycleHasWorkingSubagents,
+  endInterruptedClaudeHookTurn,
   mapClaudeHookLifecycle,
 } from '@/lib/cli/providers/claude-code/terminal-hook-lifecycle';
 import { classifyAskUserQuestionEvent } from '@/lib/cli/providers/claude-code/ask-user-question-status';
@@ -409,6 +410,15 @@ export async function handleHookRequest(req: IncomingMessage, res: ServerRespons
       // A new prompt — or, for Codex, whose hooks are delivered in order, any
       // new tool call — means the work went on past a deferred Stop.
       terminalGoalTracker.noteActivity(entry.userId, goalTarget.sessionId);
+    }
+
+    if (sessionId && entry.providerId === 'claude-code') {
+      // An interrupt is inferred from Escape by the terminal manager, so the hook
+      // lifecycle only learns here that the turn is over.
+      const current = terminalManager.getSessionStateForSession(sessionId, entry.userId);
+      if (current?.hookEvent === 'InterruptFallback') {
+        endInterruptedClaudeHookTurn(entry.terminalId, current.stateAt ?? Date.now());
+      }
     }
 
     let mapped: MappedHookStatus | null = isCodex
