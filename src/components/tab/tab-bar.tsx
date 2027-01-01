@@ -31,6 +31,7 @@ import {
 import { GitDesktopDeliveryControl } from '@/components/git/git-desktop-commit-control';
 import { useSharedGitPanelController } from '@/components/git/git-panel-controller-context';
 import { useWorkspacePeekStore } from '@/stores/workspace-peek-store';
+import { usePhoneSessionActionsSlotStore } from '@/stores/phone-session-actions-slot-store';
 import { openSingletonNewTab } from '@/lib/tab/open-singleton-new-tab';
 import { moveTerminalPanelToNewTab } from '@/lib/tab/terminal-panel-to-new-tab';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
@@ -298,6 +299,8 @@ export const TabBar = memo(function TabBar() {
   // ---------------------------------------------------------------------------
   // Stable action callbacks
   // ---------------------------------------------------------------------------
+
+  const setSessionActionsSlot = usePhoneSessionActionsSlotStore((state) => state.setSlot);
 
   const handleAddTab = useCallback(function handleAddTab() {
     openSingletonNewTab();
@@ -604,6 +607,7 @@ export const TabBar = memo(function TabBar() {
           activeTabId={activeTabId}
           onActivate={handleTabActivate}
           onClose={handleTabClose}
+          onNewTab={handleAddTab}
         />
       ) : (
         <div className="relative flex min-w-0 items-stretch">
@@ -710,12 +714,23 @@ export const TabBar = memo(function TabBar() {
         </div>, document.body,
       ) : null}
 
-      {/* "+" button — always visible */}
+      {/* The active Session's actions, put here by its header (header.tsx). */}
+      {isPhoneViewport && !electronPlatform && (
+        <div
+          ref={setSessionActionsSlot}
+          className="peer flex shrink-0 items-stretch"
+          data-testid="phone-session-actions"
+        />
+      )}
+
+      {/* "+" button. On a phone it yields its width to the Session's actions;
+          the tab list offers New Tab there. */}
       <ShortcutTooltip id="new-tab" label={t('shortcut.newTab')}>
         <button
           className={cn(
             'shrink-0 flex items-center justify-center w-7 h-9 text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--sidebar-hover) transition-colors',
             PHONE_TOUCH_TARGET,
+            'peer-[:not(:empty)]:hidden!',
             isWindowsElectron && 'electron-no-drag h-[39px]',
             isLinuxElectron && 'electron-no-drag h-[39px]',
             isMacElectron && 'electron-no-drag h-10',

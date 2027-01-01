@@ -157,3 +157,38 @@ test('Claude hook identity classifier keeps legitimate ownership cases', () => {
     assert.equal(shouldIgnoreForeignClaudeHookIdentity({ ...base, event: 'SessionStart', source }), true, String(source));
   }
 });
+
+test('hooks from after an interrupted turn do not bring its running state back', async (t) => {
+  const pane = claudePane(t, 'interrupted');
+  type State = NonNullable<ReturnType<typeof terminalManager.getSessionStateForSession>>;
+  let state: State | null = null;
+  pane.recordState.mock.mockImplementation((message: State) => {
+    state = message;
+    return true;
+  });
+  t.mock.method(terminalManager, 'getSessionStateForSession', () => state);
+  const hook = (hook_event_name: string, extra = {}) => postHook(pane.token, {
+    hook_event_name, session_id: pane.sessionId, ...extra,
+  });
+
+  await hook('UserPromptSubmit', { prompt: 'work' });
+  await hook('PreToolUse', { tool_name: 'Bash' });
+  assert.equal(state!.status, 'running');
+
+  // Claude sends no Stop for Escape; the terminal manager infers the idle state.
+  const interrupted = {
+    ...state!, status: 'idle', hookEvent: 'InterruptFallback', stateAt: Date.now() - 180_000,
+  } as State;
+  state = interrupted;
+
+  // Claude writes its idle recap with an internal subagent minutes later.
+  await hook('SubagentStop', { agent_id: 'recap-worker' });
+  assert.equal(state, interrupted, 'the recap must not revive the interrupted turn');
+
+  await hook('PreToolUse', { tool_name: 'Bash' });
+  assert.equal(state!.status, 'running', 'a turn Claude starts by itself still shows as running');
+
+  state = interrupted;
+  await hook('UserPromptSubmit', { prompt: 'again' });
+  assert.equal(state!.status, 'running', 'the next prompt still shows as running');
+});

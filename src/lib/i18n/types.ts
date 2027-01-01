@@ -693,6 +693,8 @@ export interface I18nMessages {
     terminalComposerBlockedLabel: string;
     terminalSendFailed: string;
     terminalInputBar: {
+      expand: string;
+      collapse: string;
       jumpToBottom: string;
       label: string;
       placeholder: string;

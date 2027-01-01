@@ -1350,6 +1350,8 @@ function requestControl(descriptor, invocation, env, appVersion) {
     copyCallerHeader(headers, 'x-tessera-caller-project-id', env.TESSERA_PROJECT_ID);
     copyCallerHeader(headers, 'x-tessera-caller-session-id', env.TESSERA_SESSION_ID);
     copyCallerHeader(headers, 'x-tessera-caller-worktree-id', env.TESSERA_WORKTREE_ID);
+    // Claude background conversations inherit another Session's TESSERA_SESSION_ID.
+    copyCallerHeader(headers, 'x-tessera-caller-conversation-id', env.CLAUDE_CODE_SESSION_ID);
 
     const request = http.request(url, {
       headers,

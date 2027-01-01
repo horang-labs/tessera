@@ -31,19 +31,31 @@ function parseFileRef(sessionId: string | null): WorkspaceFileRef | null {
   return parseWorkspaceFileSessionId(sessionId) ?? parseWorktreeFileSessionId(sessionId);
 }
 
-/** Every panel in this window that shows the requested file. */
-function findOpenFiles(sessionId: string, worktreeId: string | null, path: string): OpenFile[] {
+/**
+ * Panels showing the requested file that belong to the Session: in its own tab,
+ * or in a tab holding only files. One beside another Session is that Session's,
+ * and switching to it would take the user somewhere unrelated.
+ */
+function findOpenFiles(
+  sessionId: string,
+  sessionTabId: string | undefined,
+  worktreeId: string | null,
+  path: string,
+): OpenFile[] {
   const { tabPanels } = usePanelStore.getState();
-  return useTabStore.getState().tabs.flatMap((tab) => (
-    Object.entries(tabPanels[tab.id]?.panels ?? {}).flatMap(([panelId, panel]) => {
+  return useTabStore.getState().tabs.flatMap((tab) => {
+    const panels = tabPanels[tab.id]?.panels ?? {};
+    if (tab.id !== sessionTabId
+      && !Object.values(panels).every((panel) => parseFileRef(panel.sessionId))) return [];
+    return Object.entries(panels).flatMap(([panelId, panel]) => {
       const ref = parseFileRef(panel.sessionId);
       if (!ref || ref.kind !== 'file' || ref.path !== path) return [];
       const sameWorkspace = isAbsoluteFileTabPath(path)
         || (ref.type === 'workspace-file' && ref.sourceSessionId === sessionId)
         || (worktreeId !== null && ref.sourceWorktreeId === worktreeId);
       return sameWorkspace ? [{ tabId: tab.id, panelId, ref }] : [];
-    })
-  ));
+    });
+  });
 }
 
 function hasUnsavedEdits(ref: WorkspaceFileRef): boolean {
@@ -126,7 +138,7 @@ export function handleWorkspaceFileRequest(request: WorkspaceFileRequest): Works
     : null)
     ?? projectViewWorkspaceState.resolveSession(sessionId)?.worktreeId
     ?? null;
-  const openFiles = findOpenFiles(sessionId, worktreeId, path);
+  const openFiles = findOpenFiles(sessionId, location?.tabId, worktreeId, path);
 
   if (request.action === 'close') {
     if (openFiles.length === 0) return 'not_open';
@@ -152,6 +164,6 @@ export function handleWorkspaceFileRequest(request: WorkspaceFileRequest): Works
     return 'tab';
   }
   useTabStore.getState().setActiveTab(location.tabId);
-  openWorkspaceFileTab(sessionId, 'file', path, { worktreeId });
+  openWorkspaceFileTab(sessionId, 'file', path, { worktreeId, newTab: true });
   return 'tab';
 }

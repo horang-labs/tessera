@@ -2,15 +2,20 @@
 
 import { memo, useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, X } from 'lucide-react';
+import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { useAnchoredPopover } from '@/hooks/use-anchored-popover';
 import { useCloseOnEscape } from '@/hooks/use-close-on-escape';
 import { useMenuNavigation } from '@/hooks/use-menu-navigation';
+import { useProjectViewSession } from '@/hooks/use-project-view-workspace-state';
 import { useTabDisplayTitle } from '@/hooks/use-tab-display-title';
 import { useTabStatusIndicator } from './use-tab-status-indicator';
 import { ItemStatusIndicator } from '@/components/chat/work-item-primitives';
+import { ProviderLogoMark, getProviderBrand } from '@/components/chat/provider-brand';
+import { SessionProjectBadge } from '@/components/chat/session-project-badge';
+import { isSpecialSession } from '@/lib/constants/special-sessions';
+import { usePanelStore } from '@/stores/panel-store';
 import {
   ANCHORED_VIEWPORT_MARGIN,
   resolveAnchoredAlignedLeft,
@@ -36,6 +41,7 @@ export interface TabListControlProps {
   activeTabId: string;
   onActivate: (tabId: string) => void;
   onClose: (tabId: string) => void;
+  onNewTab: () => void;
 }
 
 /**
@@ -52,6 +58,7 @@ export const TabListControl = memo(function TabListControl({
   activeTabId,
   onActivate,
   onClose: onCloseTab,
+  onNewTab,
 }: TabListControlProps) {
   const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
@@ -109,6 +116,11 @@ export const TabListControl = memo(function TabListControl({
     [onActivate],
   );
 
+  const handleNewTab = useCallback(() => {
+    setIsOpen(false);
+    onNewTab();
+  }, [onNewTab]);
+
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0] ?? null;
 
   return (
@@ -139,8 +151,12 @@ export const TabListControl = memo(function TabListControl({
         aria-label={t('chat.tabList')}
         data-testid="tab-list-trigger"
       >
+        {activeTab ? <TabListTriggerMark tab={activeTab} /> : null}
         {/* The ellipsis machinery the strip already uses — no second one. */}
-        <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left">
+        <span
+          className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left"
+          data-testid="tab-list-trigger-label"
+        >
           {activeTab ? <TabListTriggerLabel tab={activeTab} /> : null}
         </span>
         <ChevronDown size={14} className="shrink-0 text-(--text-secondary)" />
@@ -175,11 +191,71 @@ export const TabListControl = memo(function TabListControl({
                   onClose={onCloseTab}
                 />
               ))}
+              <button
+                type="button"
+                role="menuitem"
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-3 text-left text-[0.8125rem]',
+                  PHONE_TOUCH_TARGET_HEIGHT,
+                  'text-(--text-secondary) transition-colors focus:outline-none',
+                  'hover:bg-(--sidebar-hover) focus:bg-(--sidebar-hover)',
+                )}
+                onClick={handleNewTab}
+                {...telemetryClickAttributes('tab.new', 'tab_bar')}
+                data-testid="tab-list-new-tab"
+              >
+                <Plus size={14} className="shrink-0" />
+                {t('chat.newTab')}
+              </button>
             </div>,
             document.body,
           )
         : null}
     </div>
+  );
+});
+
+/**
+ * What the Session header's row showed beside the name before it folded into
+ * this bar: the project with its provider, or the activity while there is some.
+ */
+const TabListTriggerMark = memo(function TabListTriggerMark({ tab }: { tab: Tab }) {
+  const sessionId = usePanelStore((state) => {
+    const data = state.tabPanels[tab.id];
+    return data?.panels[data.activePanelId]?.sessionId ?? null;
+  });
+  const session = useProjectViewSession(
+    sessionId && !isSpecialSession(sessionId) ? sessionId : null,
+  );
+  const status = useTabStatusIndicator(tab, true);
+  if (!session) return null;
+
+  if (status.statusKind === 'processing' || status.statusKind === 'awaiting') {
+    return (
+      <span className="flex shrink-0 items-center" aria-label={status.statusLabel}>
+        <ItemStatusIndicator
+          isProcessing={status.isProcessing}
+          isAwaitingUser={status.isAwaitingUser}
+          hasUnread={status.hasUnread}
+          isRunning={status.isRunning}
+          sessionKind={status.hasTerminalProcessingSession ? 'terminal' : undefined}
+          placement="inline"
+          size="lg"
+          surface="sidebar"
+          goal={status.terminalGoal}
+        />
+      </span>
+    );
+  }
+  return (
+    <SessionProjectBadge session={session}>
+      <ProviderLogoMark
+        providerId={session.provider}
+        className="h-4 w-4 rounded"
+        iconClassName="h-3 w-3"
+        title={getProviderBrand(session.provider).displayName}
+      />
+    </SessionProjectBadge>
   );
 });
 

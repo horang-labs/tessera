@@ -9,6 +9,7 @@ import { useSessionStore } from '@/stores/session-store';
 import { useChatStore } from '@/stores/chat-store';
 import { toast } from '@/stores/notification-store';
 import { i18n } from '@/lib/i18n';
+import { fetchSessionMessages } from '@/lib/chat/fetch-session-messages';
 import { restoreSessionReplay } from '@/lib/chat/restore-session-replay';
 import type { UnifiedSession } from '@/types/chat';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
@@ -70,7 +71,7 @@ export function useSessionNavigation() {
         const params = new URLSearchParams({
           limit: String(INITIAL_PAGE_SIZE),
         });
-        const response = await fetch(`/api/sessions/${session.id}/messages?${params}`);
+        const { response, result } = await fetchSessionMessages(session.id, params);
 
         if (!response.ok) {
           if (response.status === 404) {
@@ -84,8 +85,6 @@ export function useSessionNavigation() {
           }
           throw new Error('Failed to load session messages');
         }
-
-        const result = await response.json();
 
         restoreSessionReplay(session.id, result);
 

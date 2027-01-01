@@ -717,6 +717,8 @@ export const ko: I18nMessages = {
     terminalComposerBlockedLabel: '터미널이 응답을 기다리는 중 \u2014 터미널에서 답하세요',
     terminalSendFailed: '전송할 터미널이 실행 중이 아닙니다',
     terminalInputBar: {
+      expand: '터미널 입력창 올리기',
+      collapse: '터미널 입력창 내리기',
       jumpToBottom: '맨 아래로 이동',
       label: '터미널 입력',
       placeholder: '터미널에 입력',

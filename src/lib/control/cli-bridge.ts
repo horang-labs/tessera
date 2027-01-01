@@ -285,6 +285,7 @@ function buildPowerShellBridge(
     'param(',
     '  [string]$WslCwd,',
     '  [string]$WslDistro,',
+    '  [string]$ClaudeSessionId,',
     '  [string]$ForwardArgsFile,',
     '  [Parameter(ValueFromRemainingArguments=$true)]',
     '  [string[]]$ForwardArgs',
@@ -334,6 +335,8 @@ function buildPowerShellBridge(
     '  } else {',
     '    $env:TESSERA_CLI_WSL_DISTRO = $WslDistro',
     '  }',
+    // WSL variables do not cross into Windows; a native caller's is already in the environment.
+    '  if (-not [string]::IsNullOrEmpty($ClaudeSessionId)) { $env:CLAUDE_CODE_SESSION_ID = $ClaudeSessionId }',
     "  $env:ELECTRON_RUN_AS_NODE = '1'",
     `  $cliArgs = @(${quotePowerShell(options.cliEntryPath)}, '--control-descriptor', ${quotePowerShell(options.descriptorPath)}) + @($ForwardArgs)`,
     `  & ${quotePowerShell(options.hostExecutablePath)} @cliArgs | ForEach-Object { Write-Output $_ }`,
@@ -411,7 +414,7 @@ function buildWslLauncher(hostBridgePath: string): string {
     '  printf \'\' > "$TESSERA_ARGS_FILE"',
     'fi',
     'TESSERA_ARGS_FILE_WIN=$(wslpath -w "$TESSERA_ARGS_FILE")',
-    '"$TESSERA_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$TESSERA_HOST_BRIDGE" -WslCwd "$TESSERA_WSL_CWD_WIN" -WslDistro "${WSL_DISTRO_NAME:-}" -ForwardArgsFile "$TESSERA_ARGS_FILE_WIN"',
+    '"$TESSERA_POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$TESSERA_HOST_BRIDGE" -WslCwd "$TESSERA_WSL_CWD_WIN" -WslDistro "${WSL_DISTRO_NAME:-}" -ClaudeSessionId "${CLAUDE_CODE_SESSION_ID:-}" -ForwardArgsFile "$TESSERA_ARGS_FILE_WIN"',
     '',
   ].join('\n');
 }

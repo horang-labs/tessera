@@ -275,10 +275,14 @@ function decodeToolResultBlock(
   const toolUseResult = rawToolUseResult !== undefined && rawToolUseResult !== null
     ? normalizeToolResult(
         pending.toolKind,
-        truncateToolResult(rawToolUseResult, {
-          sessionId: state.sessionId,
-          toolName: pending.toolName,
-        }),
+        // Truncation only shortens text; for an image it would serialize the
+        // whole payload twice and change nothing.
+        rawToolUseResult.type === 'image'
+          ? rawToolUseResult
+          : truncateToolResult(rawToolUseResult, {
+              sessionId: state.sessionId,
+              toolName: pending.toolName,
+            }),
       )
     : isImageRead
       ? buildImageToolResult(state.sessionId, toolUseId)
@@ -393,6 +397,26 @@ export function decodeClaudeTranscriptLine(
   if (record.type === 'assistant') return decodeAssistantRecord(record, state);
   if (record.type === 'user') return decodeUserRecord(record, state);
   return [];
+}
+
+/** The image a `Read` result line recorded, exactly as the agent saw it. */
+export function readClaudeTranscriptImage(
+  line: string,
+): { base64: string; mimeType: string } | null {
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const result = isRecord(record) ? record.toolUseResult : undefined;
+  if (!isRecord(result) || result.type !== 'image' || !isRecord(result.file)) return null;
+  const { base64, type } = result.file;
+  if (typeof base64 !== 'string' || !base64) return null;
+  return {
+    base64,
+    mimeType: typeof type === 'string' && type.startsWith('image/') ? type : 'image/png',
+  };
 }
 
 /** Decode a whole transcript in order. */

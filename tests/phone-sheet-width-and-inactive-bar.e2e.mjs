@@ -167,7 +167,7 @@ async function testOnlyTheActiveTabsInputBarIsLaidOut() {
     await activateTab(page, 0);
 
     const bars = await page.evaluate(() => (
-      [...document.querySelectorAll('[data-testid="terminal-input-bar-textarea"]')].map((el) => {
+      [...document.querySelectorAll('[data-testid="terminal-input-bar"]')].map((el) => {
         const slot = el.closest('[data-testid="tab-panel-slot"]');
         const { x, y, width, height } = el.getBoundingClientRect();
         return {
