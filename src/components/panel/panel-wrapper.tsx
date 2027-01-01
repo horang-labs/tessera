@@ -39,6 +39,7 @@ import {
   isNativeFileDrag,
 } from '@/lib/dnd/native-file-drop';
 import { focusPanelControl } from '@/lib/session/focus-session-panel';
+import { parseWorkspaceSpecialSessionId } from '@/lib/workspace-tabs/special-session';
 import { captureTelemetryEvent } from '@/lib/telemetry/client';
 
 /**
@@ -125,6 +126,8 @@ export const PanelWrapper = memo(function PanelWrapper({ panelId, children }: Pa
   // REQ-5: get sessionId for unread clearing
   const sessionId = usePanelStore((s) => s.tabPanels[tabId]?.panels[panelId]?.sessionId ?? null);
   const hasSessionUnread = useProjectViewSessionUnread(sessionId);
+  // A file stays readable while the user types in the pane beside it.
+  const showsFile = sessionId !== null && parseWorkspaceSpecialSessionId(sessionId) !== null;
 
   // REQ-5: Clear unread count when this panel becomes active
   useEffect(function markActiveSessionRead() {
@@ -617,7 +620,7 @@ export const PanelWrapper = memo(function PanelWrapper({ panelId, children }: Pa
           : 'border-(--divider)'
       )}
       style={
-        !isSinglePanel && !isActive
+        !isSinglePanel && !isActive && !showsFile
           ? { opacity: 1 - (inactivePanelDimming / 100) * 0.6 }
           : undefined
       }

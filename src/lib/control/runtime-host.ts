@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { configureSharedProviderControlCliBridge } from '@/lib/terminal/shared-provider-launch-module';
+import { resolveConversationCaller } from './caller-session';
 import { createControlCliBridgeFactory } from './cli-bridge';
 import { createDatabaseControlCollectionSource } from './database-collection-source';
 import { createDatabaseControlProjectSource } from './database-project-source';
@@ -82,6 +83,7 @@ export async function startControlRuntimeHost(
     });
     requestHandler = createControlHttpHandler({
       descriptor: descriptorHandle.descriptor,
+      resolveCaller: resolveConversationCaller,
       showWorkspaceVideo: async (sessionId, surfaceId, path) =>
         terminalManager.showWorkspaceVideo(sessionId, await requireUserId(), surfaceId, path),
       captureTelemetry: async ({ operation, result }) => {

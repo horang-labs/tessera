@@ -157,6 +157,7 @@ test('a Windows-to-WSL bridge exposes only a guest executable and owns both arti
     assert.match(guestScript, /wslpath -w "\$TESSERA_WSL_CWD"/);
     assert.match(guestScript, /powershell\.exe/);
     assert.match(guestScript, /"\$@"/);
+    assert.match(guestScript, /-ClaudeSessionId "\$\{CLAUDE_CODE_SESSION_ID:-\}"/);
     assert.doesNotMatch(guestScript, /runtime\.json|project-wsl|session-wsl|wt_wsl/);
     assert.deepEqual(bridge.environment, {
       TESSERA_ENV: '1',
@@ -180,6 +181,7 @@ test('a Windows-to-WSL bridge exposes only a guest executable and owns both arti
     assert.match(hostBridge, /TESSERA_PROJECT_ID.*project-wsl/);
     assert.match(hostBridge, /TESSERA_SESSION_ID.*session-wsl/);
     assert.match(hostBridge, /TESSERA_WORKTREE_ID.*wt_wsl/);
+    assert.match(hostBridge, /\$env:CLAUDE_CODE_SESSION_ID = \$ClaudeSessionId/);
     assert.match(hostBridge, /TESSERA_CLI_CWD/);
     assert.match(hostBridge, /TESSERA_CLI_WSL_DISTRO/);
     assert.match(hostBridge, /@cliArgs \| ForEach-Object \{ Write-Output \$_ \}/);

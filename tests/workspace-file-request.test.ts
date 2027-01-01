@@ -78,6 +78,26 @@ test('a plain open uses a tab, and asking for the side moves that tab over', () 
   assert.deepEqual(layout().tabs, [['s1', 'A.md']]);
 });
 
+test('a file beside another Session never pulls the caller into that tab, nor is it moved or closed', () => {
+  useTabStore.setState((state) => ({ tabs: [{ id: 't0', isPreview: false } as never, ...state.tabs] }));
+  usePanelStore.setState((state) => ({ tabPanels: {
+    t0: { layout: { type: 'leaf', panelId: 'p0' }, panels: { p0: { id: 'p0', sessionId: 's0' } }, activePanelId: 'p0' },
+    ...state.tabPanels,
+  } }));
+  assert.equal(send('open', '/mnt/e/A.md', true, 's0'), 'side');
+  assert.equal(send('close', '/mnt/e/A.md'), 'not_open');
+
+  assert.equal(send('open', '/mnt/e/A.md'), 'tab');
+  assert.deepEqual(layout(), {
+    tabs: [['s0', '/mnt/e/A.md'], ['s1'], ['/mnt/e/A.md']], focused: layout().focused, root: 'leaf',
+  });
+  assert.equal(useTabStore.getState().activeTabId, useTabStore.getState().tabs[2].id);
+
+  assert.equal(send('open', '/mnt/e/A.md', true), 'side');
+  assert.deepEqual(layout().tabs, [['s0', '/mnt/e/A.md'], ['s1', '/mnt/e/A.md']]);
+  assert.equal(useTabStore.getState().activeTabId, 't1');
+});
+
 test('unsaved edits are never closed or moved', () => {
   send('open', 'A.md');
   markWorkspaceFileDirty('session:s1', 'A.md');
