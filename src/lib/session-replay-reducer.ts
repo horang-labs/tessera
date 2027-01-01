@@ -574,17 +574,34 @@ function applyEventInPlace(
   }
 }
 
+export interface SessionReplayAccumulator {
+  /** Mutated by `apply`; the messages inside it are replaced, never mutated. */
+  readonly state: SessionReplayState;
+  apply(event: SessionReplayEvent): void;
+}
+
+/**
+ * Folds events into one owned state: copying it per event is quadratic and
+ * froze the server for seconds on long transcripts.
+ */
+export function createSessionReplayAccumulator(
+  sessionId: string,
+  options: { lazyToolOutput?: boolean } = {},
+): SessionReplayAccumulator {
+  const state = createEmptySessionReplayState();
+  const index: MessageIndex = { positions: new Map(), scanned: 0 };
+  return {
+    state,
+    apply: (event) => { applyEventInPlace(sessionId, state, event, options, index); },
+  };
+}
+
 export function reduceSessionReplayEvents(
   sessionId: string,
   events: SessionReplayEvent[],
   options: { lazyToolOutput?: boolean } = {},
 ): SessionReplayState {
-  // One owned state for the whole batch: copying it per event is quadratic and
-  // froze the server for seconds on long transcripts.
-  const state = createEmptySessionReplayState();
-  const index: MessageIndex = { positions: new Map(), scanned: 0 };
-  for (const event of events) {
-    applyEventInPlace(sessionId, state, event, options, index);
-  }
-  return state;
+  const accumulator = createSessionReplayAccumulator(sessionId, options);
+  for (const event of events) accumulator.apply(event);
+  return accumulator.state;
 }

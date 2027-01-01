@@ -8,6 +8,7 @@ import * as dbSessions from '@/lib/db/sessions';
 import { sessionHistory } from '@/lib/session-history';
 import {
   readTerminalToolCallParams,
+  readTerminalTranscriptImage,
   supportsTerminalTranscriptHistory,
 } from '@/lib/session/terminal-session-history';
 import { extractImageToolPath, inferImageMime, isImagePath } from '@/lib/tool-results/tool-image';
@@ -42,6 +43,22 @@ export async function GET(
     const session = dbSessions.getSession(id);
     if (!session) {
       return jsonError('not_found', 'Session not found', 404);
+    }
+
+    // Claude Code records the image itself in its transcript. Serve those bytes:
+    // the file it was read from may since have been overwritten or deleted.
+    const recorded = supportsTerminalTranscriptHistory(session)
+      ? await readTerminalTranscriptImage(session, toolUseId, auth.userId)
+      : null;
+    if (recorded) {
+      const bytes = Buffer.from(recorded.base64, 'base64');
+      return new NextResponse(bytes, {
+        headers: {
+          'Content-Type': recorded.mimeType,
+          'Cache-Control': 'private, max-age=86400, immutable',
+          'Content-Length': String(bytes.byteLength),
+        },
+      });
     }
 
     // A PTY session's conversation never reaches Tessera's own history, so its

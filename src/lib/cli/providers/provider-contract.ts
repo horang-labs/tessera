@@ -1,3 +1,4 @@
+import type { TerminalTranscriptLineDecoder } from '@/lib/session/terminal-transcript-window';
 import type { AgentEnvironment } from '@/lib/settings/types';
 import type { ChildProcess } from 'child_process';
 import type { SessionHistoryEvent } from '@/lib/session-replay-types';
@@ -229,6 +230,14 @@ export interface CliProvider {
     transcriptPath?: string | null;
     userId?: string;
   }): Promise<string | null>;
+
+  /**
+   * Decoder for one pass over this provider's line-based transcript. Together
+   * with `resolveTerminalTranscriptFile` it lets the chat view decode only the
+   * part of the file it shows. Providers without a transcript file omit it and
+   * are read through `readTerminalTranscriptEvents`.
+   */
+  createTerminalTranscriptLineDecoder?(sessionId: string): TerminalTranscriptLineDecoder;
 
   /**
    * The transcript file backing a PTY session, as a path this server can open.

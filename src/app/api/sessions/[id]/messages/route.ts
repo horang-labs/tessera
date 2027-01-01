@@ -27,6 +27,7 @@ function buildEmptyHistoryResponse(sessionId: string): NextResponse {
  * Query params:
  *   - limit (default: 100): Number of messages per page (max 500)
  *   - beforeBytes (optional): Opaque numeric cursor used for older-message paging
+ *   - fromBytes (optional, terminal sessions): re-read everything from this cursor on
  */
 export async function GET(
   request: NextRequest,
@@ -59,6 +60,11 @@ export async function GET(
     if (!Number.isFinite(limit) || limit <= 0 || limit > 500) {
       return jsonError('invalid_params', 'Invalid limit (1-500)', 400);
     }
+    const fromBytesParam = searchParams.get('fromBytes');
+    const fromBytes = fromBytesParam != null ? parseInt(fromBytesParam, 10) : undefined;
+    if (fromBytes !== undefined && (!Number.isFinite(fromBytes) || fromBytes < 0)) {
+      return jsonError('invalid_params', 'Invalid fromBytes cursor', 400);
+    }
     if (beforeBytes !== undefined && (!Number.isFinite(beforeBytes) || beforeBytes < 0)) {
       return jsonError('invalid_params', 'Invalid beforeBytes cursor', 400);
     }
@@ -70,6 +76,7 @@ export async function GET(
       const terminalResult = await readTerminalSessionHistory(dbSession, {
         limit,
         beforeBytes,
+        fromBytes,
         userId,
       });
       if (!terminalResult) {

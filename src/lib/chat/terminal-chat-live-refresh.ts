@@ -11,8 +11,7 @@
  *
  * Refreshes are debounced: a single turn fires many hooks (PreToolUse,
  * PostToolUse, Stop), and each would otherwise re-decode the whole transcript.
- * The server side is already cheap — its cache keys on transcript mtime, so an
- * unchanged file costs nothing.
+ * The server side is cheap: it decodes only what the transcript gained.
  */
 
 import { useChatStore } from '@/stores/chat-store';
@@ -20,6 +19,7 @@ import { useSessionStore } from '@/stores/session-store';
 import { useTerminalViewModeStore } from '@/stores/terminal-view-mode-store';
 import { supportsTerminalChatView } from '@/lib/terminal/terminal-chat-view-support';
 import type { EnhancedMessage } from '@/types/chat';
+import { fetchSessionMessages } from './fetch-session-messages';
 import { restoreSessionReplay } from './restore-session-replay';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
 
@@ -206,10 +206,13 @@ async function refreshTerminalChat(sessionId: string): Promise<void> {
 
   try {
     const params = new URLSearchParams({ limit: String(resolveRefreshLimit(sessionId)) });
-    const response = await fetch(`/api/sessions/${sessionId}/messages?${params}`);
+    // Re-read exactly the range on screen. Providers without byte cursors
+    // ignore this and use the limit.
+    const loaded = useChatStore.getState().readOnlyPagination.get(sessionId);
+    if (loaded) params.set('fromBytes', String(loaded.nextBeforeBytes));
+    const { response, result } = await fetchSessionMessages(sessionId, params);
     if (!response.ok) return;
 
-    const result = await response.json();
     // The view may have been switched back to the terminal (or the session
     // closed) while the request was in flight — don't clobber whatever replaced it.
     if (!isLiveTerminalChatView(sessionId)) return;
