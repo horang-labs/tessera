@@ -148,8 +148,8 @@ export async function runControlCli(options) {
 export function controlUsage() {
   return `Control commands:
   tessera status [--json]
-  tessera notify <message> [--json]
-    Push one line (up to 300 characters) from the current Session to the user's phone.
+  tessera notify (<message> | --file <path|->) [--source <name>] [--json]
+    Sends a message to the user's Telegram chat with the Master. Outside a Session, --source says who is writing.
   tessera file open <path> [--side] [--json]
     Shows a file in the user's Tessera window, with --side next to the current Session. It updates live as the file changes.
   tessera file close <path> [--json]
@@ -252,15 +252,31 @@ function parseControlInvocation(argv, env) {
   }
 
   if (commandArgs[0] === 'notify') {
-    const words = commandArgs[1] === '--' ? commandArgs.slice(2) : commandArgs.slice(1);
-    if (words.length !== 1 || !words[0].trim() || (commandArgs[1] !== '--' && words[0].startsWith('-'))) {
-      throw new Error('Notify requires exactly one quoted message.');
+    const words = [];
+    const options = {};
+    for (let index = 1; index < commandArgs.length; index += 1) {
+      const arg = commandArgs[index];
+      if (arg === '--') {
+        words.push(...commandArgs.slice(index + 1));
+        break;
+      }
+      if (arg === '--file' || arg === '--source') {
+        const value = commandArgs[index += 1];
+        if (!value?.trim() || options[arg]) throw new Error(`Notify requires one value for ${arg}.`);
+        options[arg] = value;
+      } else if (arg.startsWith('-')) throw new Error(`Unknown notify option: ${arg}`);
+      else words.push(arg);
+    }
+    const file = options['--file'];
+    if (file ? words.length > 0 : words.length !== 1 || !words[0].trim()) {
+      throw new Error('Notify requires exactly one quoted message or --file.');
     }
     return {
       descriptorPath,
       kind: 'notify',
       requestPath: '/__tessera/control/v1/current-session/notify',
-      requestBody: { message: words[0] },
+      requestBody: { message: words[0], source: options['--source'] },
+      ...(file ? { messageFile: file } : {}),
     };
   }
 
@@ -864,6 +880,18 @@ function parseSessionOptions(args, options) {
 }
 
 async function materializePromptChoice(invocation, env) {
+  if (invocation.messageFile) {
+    const { messageFile } = invocation;
+    try {
+      invocation.requestBody.message = messageFile === '-'
+        ? await readStandardInput()
+        : await fs.readFile(await resolveCallerFilePath(messageFile, env), 'utf8');
+    } catch {
+      throw new ControlCliInputError('INPUT_NOT_ACCEPTED', 'The message could not be read.');
+    }
+    delete invocation.messageFile;
+    return;
+  }
   if (invocation.sessionPromptChoice) {
     let text;
     try {
@@ -1216,7 +1244,7 @@ function partitionAtOptionTerminator(argv) {
 }
 
 function isLiteralValueOption(value) {
-  return value === '--set' || value === '--prompt'
+  return value === '--set' || value === '--source' || value === '--prompt'
     || value === '--prompt-file'
     || value === '--text'
     || value === '--file';
@@ -1414,7 +1442,7 @@ function validateSuccessData(kind, data) {
     return { worktreeId: data.worktreeId, collectionId: data.collectionId };
   }
   if (kind === 'notify') {
-    if (!isRecord(data) || !isNonEmptyString(data.sessionId) || data.sent !== true) return INVALID_SUCCESS_DATA;
+    if (!isRecord(data) || !(data.sessionId === null || isNonEmptyString(data.sessionId)) || data.sent !== true) return INVALID_SUCCESS_DATA;
     return { sessionId: data.sessionId, sent: true };
   }
   if (kind === 'session-progress') {
@@ -1706,7 +1734,7 @@ function writeHumanSuccess(kind, data) {
     return;
   }
   if (kind === 'notify') {
-    process.stdout.write('Notification sent to the user\'s phone.\n');
+    process.stdout.write('Sent to the user\'s chat with the Master.\n');
     return;
   }
   if (kind === 'session-progress') {

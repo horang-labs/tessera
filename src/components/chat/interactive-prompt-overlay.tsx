@@ -15,7 +15,7 @@ export function InteractivePromptOverlay({ sessionId }: InteractivePromptOverlay
   if (!prompt) return null;
 
   return (
-    <div className="px-4 pb-2 animate-slide-up">
+    <div className="[anchor-name:--phone-prompt] px-4 pb-2 animate-slide-up">
       {prompt.promptType === 'permission_request' && prompt.toolName && (
         <PermissionFloatingBar
           toolName={prompt.toolName}

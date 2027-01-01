@@ -21,6 +21,7 @@ import { useNotificationStore } from '@/stores/notification-store';
 import { useRateLimitStore } from '@/stores/rate-limit-store';
 import { useSessionStore } from '@/stores/session-store';
 import { useSettingsStore } from '@/stores/settings-store';
+import { useMasterStore } from '@/stores/master-store';
 import { useSessionPrStore } from '@/stores/session-pr-store';
 import { useSkillAnalysisStore } from '@/stores/skill-analysis-store';
 import { useTaskStore } from '@/stores/task-store';
@@ -239,7 +240,7 @@ export function handleIncomingServerMessage({
         const result = msg.status === 'completed' ? 'success' : 'input_required';
         void captureTelemetryPromptTurnFinished(msg.sessionId, result);
         void captureTelemetryPromptTurnFinished(msg.terminalId, result);
-        handleTerminalSessionStateMessage(
+        void handleTerminalSessionStateMessage(
           msg,
           getVisibleWorkspaceSessionId(sessionStore.activeSessionId),
         );
@@ -765,10 +766,12 @@ function handleNotificationMessage(
   notificationStore.playSound();
 }
 
-function handleTerminalSessionStateMessage(
+async function handleTerminalSessionStateMessage(
   msg: Extract<ServerTransportMessage, { type: 'session_state' }>,
   activeSessionId: string | null,
-): void {
+): Promise<void> {
+  // The Master hears about its own Sessions and tells the user what matters.
+  if (await useMasterStore.getState().isFollowing(msg.sessionId, msg.stateAt ?? undefined)) return;
   const notificationStore = useNotificationStore.getState();
   if (msg.sessionId === activeSessionId) {
     notificationStore.playSound();

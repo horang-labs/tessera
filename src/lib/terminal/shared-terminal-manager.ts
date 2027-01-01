@@ -5,6 +5,7 @@ import { getManagedSessionWorkDir } from '@/lib/git/session-diff-refresh';
 import { forkTerminalSessionForProviderReset } from './provider-session-reset';
 import { scheduleRecompute } from '@/lib/git/worktree-diff-stats-cache';
 import { workspaceFileWatchManager } from '@/lib/workspace-files/workspace-file-watch-manager';
+import { reportSessionActivity } from './session-activity-observers';
 import { TerminalManager } from './terminal-manager';
 
 type SendToConnection = (connectionId: string, message: ServerTransportMessage) => void;
@@ -41,6 +42,7 @@ function createSharedState(): SharedTerminalManagerState {
     {
       onSessionRuntimeStateChange: ({ sessionId, terminalId, userId, running, unexpectedExit }) => {
         recordSessionRuntime({ sessionId, userId, running, unexpectedExit });
+        reportSessionActivity({ kind: 'runtime', userId, sessionId, running });
         state.sendToUser?.(userId, {
           type: 'terminal_session_runtime',
           sessionId,
@@ -71,6 +73,7 @@ function createSharedState(): SharedTerminalManagerState {
       onSessionRuntimeRebound: ({ previousSessionId, sessionId, terminalId, userId }) => {
         recordSessionRuntime({ sessionId: previousSessionId, userId, running: false });
         recordSessionRuntime({ sessionId, userId, running: true });
+        reportSessionActivity({ kind: 'rebound', userId, previousSessionId, sessionId });
         state.sendToUser?.(userId, {
           type: 'terminal_session_rebound',
           previousSessionId,

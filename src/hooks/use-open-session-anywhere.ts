@@ -6,6 +6,7 @@ import { useTabStore } from '@/stores/tab-store';
 import { useBoardStore } from '@/stores/board-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useI18n } from '@/lib/i18n';
+import { useMasterStore } from '@/stores/master-store';
 import { activateSessionPanel } from '@/lib/session/focus-session-panel';
 import { getRenderedViewMode } from '@/lib/viewport/rendered-view-mode';
 import { switchToSessionProject } from '@/lib/session/switch-session-project';
@@ -33,6 +34,7 @@ export function useOpenSessionAnywhere(): (sessionId: string) => Promise<boolean
       return false;
     }
 
+    useMasterStore.getState().stepAside();
     // Kanban peek mode: open the session in the board peek panel instead of a tab.
     // The rendered mode, not the stored one: a phone shows the list, so a peek
     // opened here would have nothing rendering it and the tap would do nothing.

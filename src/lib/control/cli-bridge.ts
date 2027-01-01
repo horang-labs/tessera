@@ -206,6 +206,39 @@ export function createControlCliBridgeFactory(
   };
 }
 
+/**
+ * `tessera-notify` at a path that outlives this process, for programs that run
+ * outside Tessera such as scheduled tasks. It can only write to the user.
+ */
+export async function publishNotifyLauncher(
+  options: ControlCliBridgeFactoryOptions & { directory?: string },
+): Promise<string> {
+  const directory = options.directory ?? getTesseraDataPath('bin');
+  const context = { projectId: '', sessionId: '' };
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const place = async (name: string, contents: string): Promise<string> => {
+    const target = path.join(directory, name);
+    const temporary = `${target}.${process.pid}.tmp`;
+    await fs.writeFile(temporary, contents, { encoding: 'utf8', mode: 0o700 });
+    await fs.rename(temporary, target);
+    return target;
+  };
+  if ((options.hostPlatform ?? process.platform) !== 'win32') {
+    return place('tessera-notify', buildPosixBridge(
+      { ...options, context: { ...context, agentEnvironment: 'native' } },
+    ).replace(' "$@"\n', ' notify "$@"\n'));
+  }
+  const [native, wsl] = await Promise.all((['native', 'wsl'] as const).map((agentEnvironment) => (
+    place(`tessera-notify-${agentEnvironment}.ps1`, buildPowerShellBridge(
+      { ...options, context: { ...context, agentEnvironment } },
+    ))
+  )));
+  await place('tessera-notify.cmd', buildWindowsCommandLauncher(native!).replace(' %*', ' notify %*'));
+  // WSL runs this file from the mounted Windows drive.
+  return place('tessera-notify', buildWslLauncher(options.formatHostPathForWsl?.(wsl!) ?? wsl!)
+    .replace('set -euo pipefail\n', 'set -euo pipefail\nset -- notify "$@"\n'));
+}
+
 function bridgeEnvironment(
   commandPath: string,
   context: ControlCliBridgeContext,

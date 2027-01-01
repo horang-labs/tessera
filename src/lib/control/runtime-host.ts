@@ -2,9 +2,10 @@ import { terminalManager } from '@/lib/terminal/shared-terminal-manager';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import logger from '@/lib/logger';
 import { configureSharedProviderControlCliBridge } from '@/lib/terminal/shared-provider-launch-module';
 import { resolveConversationCaller } from './caller-session';
-import { createControlCliBridgeFactory } from './cli-bridge';
+import { createControlCliBridgeFactory, publishNotifyLauncher } from './cli-bridge';
 import { createDatabaseControlCollectionSource } from './database-collection-source';
 import { createDatabaseControlProjectSource } from './database-project-source';
 import { createDatabaseControlSessionCatalog } from './database-session-catalog';
@@ -14,10 +15,10 @@ import { createControlHttpHandler } from './http-handler';
 import { createRequiredControlUserIdResolver } from './required-user-context';
 import { publishRuntimeDescriptor } from './runtime-descriptor';
 import { accessSessionProgress } from './session-progress';
-import { createControlService } from './service';
+import { createControlService, type ControlService } from './service';
 import { createTerminalControlSessionController } from './session-controller';
 import { createDatabaseControlSessionMutator } from './session-mutator';
-import { createTelegramControlSessionNotifier } from './session-notifier';
+import { createMasterControlSessionNotifier } from './session-notifier';
 import { createTerminalControlSessionObserver } from './session-observer';
 import { createWebSocketControlSessionOpener } from './session-opener';
 import { createDatabaseControlSessionRenamer } from './session-renamer';
@@ -31,6 +32,8 @@ import { captureServerTelemetryEvent } from '@/lib/telemetry/server';
 
 export interface ControlRuntimeHost {
   runtimeId: string;
+  /** The same operations the CLI uses, for callers inside this server. */
+  service: ControlService;
   close(): Promise<void>;
 }
 
@@ -62,6 +65,7 @@ export async function startControlRuntimeHost(
 
   let descriptorHandle: Awaited<ReturnType<typeof publishRuntimeDescriptor>> | null = null;
   let releaseBridge: (() => Promise<void>) | null = null;
+  let service: ControlService;
   try {
     const port = await listenOnLoopback(server);
     descriptorHandle = await publishRuntimeDescriptor({
@@ -70,16 +74,55 @@ export async function startControlRuntimeHost(
       runtimeDirectory: options.runtimeDirectory,
       descriptorPath: options.descriptorPath,
     });
-    const bridgeFactory = createControlCliBridgeFactory({
+    const bridgeOptions = {
       runtimeId: descriptorHandle.descriptor.runtimeId,
       descriptorPath: descriptorHandle.path,
       cliEntryPath: options.cliEntryPath ?? path.join(options.appRoot, 'bin', 'tessera.mjs'),
       hostExecutablePath: options.hostExecutablePath ?? process.execPath,
       artifactRoot: options.bridgeArtifactRoot,
+    };
+    const bridgeFactory = createControlCliBridgeFactory(bridgeOptions);
+    // Agents have their own command; without this one only outside programs are mute.
+    await publishNotifyLauncher(bridgeOptions).catch((error) => {
+      logger.warn({ error }, 'The command for outside programs could not be written');
     });
     releaseBridge = configureSharedProviderControlCliBridge(bridgeFactory);
     const requireUserId = createRequiredControlUserIdResolver({
       resolveUserId: options.resolveUserId ?? resolveControlUserId,
+    });
+    service = createControlService({
+      appVersion: options.appVersion,
+      runtimeId: descriptorHandle.descriptor.runtimeId,
+      projects: createDatabaseControlProjectSource(),
+      worktrees: createDatabaseControlWorktreeSource(),
+      worktreeCreator: createDatabaseControlWorktreeCreator({
+        resolveUserId: requireUserId,
+      }),
+      collections: createDatabaseControlCollectionSource(),
+      worktreeCollectionMover: createDatabaseControlWorktreeCollectionMover({
+        resolveUserId: requireUserId,
+      }),
+      archiver: createDatabaseControlArchiver({ resolveUserId: requireUserId }),
+      fileViewer: createWebSocketControlFileViewer({ resolveUserId: requireUserId }),
+      sessions: createDatabaseControlSessionSource(),
+      sessionMutator: createDatabaseControlSessionMutator({
+        resolveUserId: requireUserId,
+      }),
+      sessionObserver: createTerminalControlSessionObserver({
+        resolveUserId: requireUserId,
+      }),
+      sessionController: createTerminalControlSessionController({
+        resolveUserId: requireUserId,
+      }),
+      sessionCatalog: createDatabaseControlSessionCatalog(),
+      sessionOpener: createWebSocketControlSessionOpener({
+        resolveUserId: requireUserId,
+      }),
+      sessionNotifier: createMasterControlSessionNotifier({ resolveUserId: requireUserId }),
+      sessionProgress: async (id, patch) => accessSessionProgress(id, await requireUserId(), patch),
+      sessionRenamer: createDatabaseControlSessionRenamer({
+        resolveUserId: requireUserId,
+      }),
     });
     requestHandler = createControlHttpHandler({
       descriptor: descriptorHandle.descriptor,
@@ -92,40 +135,7 @@ export async function startControlRuntimeHost(
         if (!settings.telemetry.enabled) return;
         await captureServerTelemetryEvent('tessera_cli_command', { operation, result });
       },
-      service: createControlService({
-        appVersion: options.appVersion,
-        runtimeId: descriptorHandle.descriptor.runtimeId,
-        projects: createDatabaseControlProjectSource(),
-        worktrees: createDatabaseControlWorktreeSource(),
-        worktreeCreator: createDatabaseControlWorktreeCreator({
-          resolveUserId: requireUserId,
-        }),
-        collections: createDatabaseControlCollectionSource(),
-        worktreeCollectionMover: createDatabaseControlWorktreeCollectionMover({
-          resolveUserId: requireUserId,
-        }),
-        archiver: createDatabaseControlArchiver({ resolveUserId: requireUserId }),
-        fileViewer: createWebSocketControlFileViewer({ resolveUserId: requireUserId }),
-        sessions: createDatabaseControlSessionSource(),
-        sessionMutator: createDatabaseControlSessionMutator({
-          resolveUserId: requireUserId,
-        }),
-        sessionObserver: createTerminalControlSessionObserver({
-          resolveUserId: requireUserId,
-        }),
-        sessionController: createTerminalControlSessionController({
-          resolveUserId: requireUserId,
-        }),
-        sessionCatalog: createDatabaseControlSessionCatalog(),
-        sessionOpener: createWebSocketControlSessionOpener({
-          resolveUserId: requireUserId,
-        }),
-        sessionNotifier: createTelegramControlSessionNotifier({ resolveUserId: requireUserId }),
-        sessionProgress: async (id, patch) => accessSessionProgress(id, await requireUserId(), patch),
-        sessionRenamer: createDatabaseControlSessionRenamer({
-          resolveUserId: requireUserId,
-        }),
-      }),
+      service,
     });
   } catch (error) {
     await releaseBridge?.().catch(() => undefined);
@@ -140,6 +150,7 @@ export async function startControlRuntimeHost(
   let closeInFlight: Promise<void> | null = null;
   return {
     runtimeId: activeDescriptor.descriptor.runtimeId,
+    service,
     async close(): Promise<void> {
       if (closed) return;
       if (closeInFlight) return closeInFlight;

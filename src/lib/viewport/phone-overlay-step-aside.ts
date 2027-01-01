@@ -1,6 +1,7 @@
 'use client';
 
 import { useGitStore } from '@/stores/git-store';
+import { useMasterStore } from '@/stores/master-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { isPhoneViewport } from './phone-viewport';
 
@@ -21,17 +22,22 @@ import { isPhoneViewport } from './phone-viewport';
  * nothing and never reach here, which is why the panel survives them without
  * any logic of its own.
  *
- * Above the step both are no-ops, which is what keeps Compact and desktop
+ * The Master's home screen lies over the workspace at every width, so it leaves
+ * with either of them.
+ *
+ * Above the step both panels stay, which is what keeps Compact and desktop
  * behaviour unchanged. Getting the panel back is the same one tap on the same
  * control in the tab bar as before.
  */
 export function stepAsidePhoneSidebar(): void {
+  useMasterStore.getState().stepAside();
   if (!isPhoneViewport()) return;
   useSettingsStore.getState().setSidebarCollapsed(true);
 }
 
 /** The Git panel's half of the rule above. */
 export function stepAsidePhoneGitPanel(): void {
+  useMasterStore.getState().stepAside();
   if (!isPhoneViewport()) return;
   useGitStore.getState().close();
 }

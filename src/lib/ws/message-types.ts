@@ -641,6 +641,7 @@ export type AppServerMessage =
     }
   /** The Tessera CLI asked the UI to show this Session; answer with `session_open_result`. */
   | { type: 'session_open_request'; openId: string; sessionId: string }
+  | import('@/lib/master/types').MasterServerMessage
   /** The Tessera CLI asked the UI to show or close a file; answer with `workspace_file_result`. */
   | {
       type: 'workspace_file_request';

@@ -20,6 +20,7 @@ import { TabContextMenu } from './tab-context-menu';
 import { TabListControl } from './tab-list-control';
 import { ShortcutTooltip } from '@/components/keyboard/shortcut-tooltip';
 import { parsePanelNodeDragData, parsePanelTitleDragData } from '@/lib/dnd/panel-session-drag';
+import { useMasterStore } from '@/stores/master-store';
 import { ElectronWindowControls } from '@/components/layout/electron-window-controls';
 import { focusPanelControl } from '@/lib/session/focus-session-panel';
 import {
@@ -138,6 +139,7 @@ export const TabBar = memo(function TabBar() {
   const sidebarCollapsed = useSettingsStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useSettingsStore((state) => state.toggleSidebar);
   const gitPanelOpen = useGitStore((state) => state.isOpen);
+  const masterPanelOpen = useMasterStore((state) => state.mode === 'dock');
   const toggleGitPanel = useGitStore((state) => state.toggle);
   const openGitPanel = useGitStore((state) => state.open);
   const handlePhoneGitToggle = useCallback(() => {
@@ -567,7 +569,7 @@ export const TabBar = memo(function TabBar() {
         // (#270, and the same note in `touch-target.ts`).
         'flex items-stretch h-9 max-sm:h-auto border-b border-b-(--divider) bg-(--chat-header-bg) shrink-0',
         isWindowsElectron && 'electron-drag h-[40px] bg-(--electron-titlebar-bg) border-b-(--electron-titlebar-border) select-none',
-        isWindowsElectron && !gitPanelOpen && 'pr-[152px]',
+        isWindowsElectron && !gitPanelOpen && !masterPanelOpen && 'pr-[152px]',
         isLinuxElectron && 'electron-drag h-[40px] bg-(--electron-titlebar-bg) border-b-(--electron-titlebar-border) select-none',
         isMacElectron && 'electron-drag h-10 border-b-(--chat-header-border) select-none',
         isMacElectron && sidebarCollapsed && 'pl-10'
@@ -803,7 +805,7 @@ export const TabBar = memo(function TabBar() {
         </button>
       )}
 
-      {isLinuxElectron && !gitPanelOpen ? <ElectronWindowControls /> : null}
+      {isLinuxElectron && !gitPanelOpen && !masterPanelOpen ? <ElectronWindowControls /> : null}
 
       {/* Tab context menu */}
       {contextMenu && (() => {

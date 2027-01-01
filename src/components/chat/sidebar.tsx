@@ -448,6 +448,7 @@ export function Sidebar() {
   const handleTaskOpenInNewTab = useCallback(async (taskId: string) => {
     const session = projectViewWorkspaceState.resolveSession(taskId);
     if (!session) return;
+    stepAsidePhoneSidebar();
     useTabStore.getState().createTabWithSession(taskId);
     await viewSession(session);
   }, [viewSession]);

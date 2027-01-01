@@ -25,6 +25,8 @@ import { useEffectiveViewMode } from '@/hooks/use-effective-view-mode';
 import { ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SessionPeek } from '@/components/board/session-peek';
+import { MasterRow } from '@/components/master/master-row';
+import { usePhoneViewport } from '@/hooks/use-phone-viewport';
 
 interface LeftPanelProps {
   width: number | string;
@@ -49,6 +51,7 @@ export function LeftPanel({
   const closeFolderBrowser = useFolderBrowserStore((state) => state.close);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const viewMode = useEffectiveViewMode();
+  const isPhone = usePhoneViewport();
   const peekSessionId = useBoardStore((state) => state.peekSessionId);
   const peekFileRef = useBoardStore((state) => state.peekFileRef);
   const closeSessionPeek = useBoardStore((state) => state.closeSessionPeek);
@@ -93,9 +96,15 @@ export function LeftPanel({
         : { width: typeof width === 'number' ? `${width}px` : width }}
       data-testid="left-panel-container"
     >
-      <ProjectStrip onAddProject={handleAddProject} onRemoveProject={setRemoveTarget} />
+      <ProjectStrip
+        onAddProject={handleAddProject}
+        onRemoveProject={setRemoveTarget}
+        // A phone has the floating button instead.
+        showMaster={!isPhone && (collapsed || viewMode === 'board')}
+      />
       {!collapsed && <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <AppHeader />
+        {viewMode === 'list' && <MasterRow />}
         <div className="min-h-0 flex-1 overflow-hidden relative">
           {viewMode === 'board'
             ? <KanbanBoard />

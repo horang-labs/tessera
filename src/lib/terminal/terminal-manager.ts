@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import { createRequire } from 'module';
+import { reportSessionActivity } from './session-activity-observers';
 import logger from '@/lib/logger';
 import { SERVER_PTY_LATENCY_ENABLED, traceServerLatency } from './terminal-server-latency';
 import { buildSpawnEnv, getAgentEnvironment } from '@/lib/cli/spawn-cli';
@@ -2725,6 +2726,15 @@ export class TerminalManager {
     observedState: TerminalSessionStateMessage,
   ): void {
     if (!runtime.sessionId) return;
+    reportSessionActivity({
+      kind: 'state',
+      userId: runtime.userId,
+      sessionId: runtime.sessionId,
+      status: observedState.status,
+      hookEvent: observedState.hookEvent,
+      stateAt: observedState.stateAt ?? Date.now(),
+      preview: observedState.preview,
+    });
     const sessionKey = this.getSessionKey(runtime.userId, runtime.sessionId);
     const waiters = this.sessionWaiters.get(sessionKey);
     const runtimeState = normalizeSessionRuntimeState(observedState);

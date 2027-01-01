@@ -25,6 +25,14 @@ const SettingsPanel = dynamic(
   loadSettingsPanel,
   { ssr: false },
 );
+const MasterShell = dynamic(
+  () => import("@/components/master/master-shell").then((m) => m.MasterShell),
+  { ssr: false },
+);
+const MasterFab = dynamic(
+  () => import("@/components/master/master-fab").then((m) => m.MasterFab),
+  { ssr: false },
+);
 const ToastContainer = dynamic(
   () => import("@/components/notifications/toast-container").then((m) => m.ToastContainer),
   { ssr: false },
@@ -69,6 +77,7 @@ import { projectViewWorkspaceState } from "@/lib/projects/project-view-workspace
 import { PHONE_VIEWPORT_BREAKPOINT } from "@/lib/viewport/phone-viewport";
 import { readUiStorageItem } from "@/lib/persistence/ui-storage";
 import { TAB_STORE_KEY } from "@/types/tab";
+import { MasterListener } from "@/components/master/master-listener";
 import {
   SessionLinkOpener,
   SessionOpenRequestListener,
@@ -735,11 +744,18 @@ export function ChatLayout() {
               />
             </>
           )}
+          <MasterShell
+            compact={isCompactViewport}
+            leftInset={sidebarCollapsed || viewMode === "board" ? PROJECT_STRIP_WIDTH : effectiveSidebarWidth}
+            openSessionId={activeGitTargetSessionId}
+          />
         </div>
       </div>
       </GitPanelControllerProvider>
       <SettingsPanel />
       <ToastContainer />
+      {isPhoneViewport && <MasterFab />}
+      <MasterListener />
       <SessionOpenRequestListener />
       <WorkspaceFileRequestListener />
       <SessionLinkOpener projectsLoaded={projectsLoaded} />

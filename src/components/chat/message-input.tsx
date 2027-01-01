@@ -1560,7 +1560,7 @@ export function MessageInput({
 
   return (
     <>
-    <div className="pb-2 pt-0">
+    <div className="[anchor-name:--phone-composer] pb-2 pt-0">
       <div className={cn('w-full', isSinglePanel ? SINGLE_PANEL_CONTENT_SHELL : 'px-4')}>
         <MessageRowShell>
           {/* Skill quick access bar (includes its own bottom border) */}
