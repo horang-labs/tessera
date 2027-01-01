@@ -58,11 +58,13 @@ import { createClaudeBackgroundActivityObserver } from './background-job-activit
 import {
   createClaudeTranscriptDecoderState,
   decodeClaudeTranscriptLine,
+  readClaudeTranscriptImage,
 } from './transcript-decoder';
 import {
   fingerprintTranscriptFile,
   resolveClaudeTranscriptPath,
 } from './transcript-path';
+import type { TerminalTranscriptLineDecoder } from '@/lib/session/terminal-transcript-window';
 import { CLAUDE_GOAL_LINE_MARKERS, reduceClaudeGoalTranscriptLine } from './goal-transcript';
 
 const CLI_TIMEOUT_MS = 120_000;
@@ -170,6 +172,14 @@ export class ClaudeCodeAdapter implements CliProvider {
       transcriptPath: options.transcriptPath ?? null,
       environment: await getAgentEnvironment(options.userId),
     });
+  }
+
+  createTerminalTranscriptLineDecoder(sessionId: string): TerminalTranscriptLineDecoder {
+    const state = createClaudeTranscriptDecoderState(sessionId);
+    return {
+      decode: (line) => decodeClaudeTranscriptLine(line, state),
+      readImage: readClaudeTranscriptImage,
+    };
   }
 
   /** Identity of the transcript file backing this session (see CliProvider). */

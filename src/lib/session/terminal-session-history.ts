@@ -8,8 +8,10 @@
  * reducer the live chat uses, so the chat view renders a PTY conversation with
  * no changes to the UI or the pagination contract.
  *
- * Decoded results are cached per session and invalidated by transcript mtime,
- * because a long transcript is re-read on every page request otherwise.
+ * Providers with a line-based transcript file are read through a
+ * TerminalTranscriptWindow, which decodes the end of the file and then only what
+ * was appended. The rest (OpenCode), and callers that need the entire
+ * conversation, get a full decode cached until the transcript changes.
  */
 
 import fsp from 'node:fs/promises';
@@ -20,6 +22,11 @@ import logger from '@/lib/logger';
 import { paginateReplayMessages } from '@/lib/session-history';
 import { reduceSessionReplayEvents, type SessionReplayState } from '@/lib/session-replay-reducer';
 import type { SessionHistoryEvent } from '@/lib/session-replay-types';
+import {
+  TerminalTranscriptWindow,
+  type TranscriptImage,
+  type TranscriptPageOptions,
+} from '@/lib/session/terminal-transcript-window';
 import { readPersistedTerminalProviderSessionId } from '@/lib/terminal/provider-session-identity';
 import type { EnhancedMessage } from '@/types/chat';
 
@@ -51,6 +58,62 @@ const inFlight = inFlightGlobal[IN_FLIGHT_KEY]
  * viewed.
  */
 const MAX_CACHED_SESSIONS = 8;
+
+const WINDOWS_KEY = Symbol.for('tessera.terminalTranscriptWindows');
+const windowsGlobal = globalThis as unknown as Record<symbol, Map<string, TerminalTranscriptWindow>>;
+const windows = windowsGlobal[WINDOWS_KEY] ?? (windowsGlobal[WINDOWS_KEY] = new Map());
+
+type TranscriptLocation =
+  | { kind: 'window'; window: TerminalTranscriptWindow }
+  | { kind: 'missing' }
+  /** The provider has no transcript file to window over. */
+  | { kind: 'unsupported' };
+
+async function locateTranscriptWindow(
+  session: dbSessions.SessionRow,
+  userId?: string,
+): Promise<TranscriptLocation> {
+  const provider = cliProviderRegistry.getProvider(session.provider);
+  if (
+    typeof provider.createTerminalTranscriptLineDecoder !== 'function'
+    || typeof provider.resolveTerminalTranscriptFile !== 'function'
+  ) {
+    return { kind: 'unsupported' };
+  }
+
+  const providerSessionId = readPersistedTerminalProviderSessionId(session);
+  if (!providerSessionId) return { kind: 'missing' };
+  const filePath = await provider.resolveTerminalTranscriptFile({
+    providerSessionId,
+    transcriptPath: getTerminalProviderSessionForTesseraSession(session.id)?.transcript_path ?? null,
+    ...(userId ? { userId } : {}),
+  });
+  if (!filePath) return { kind: 'missing' };
+
+  let window = windows.get(session.id);
+  if (window?.filePath !== filePath) {
+    window = new TerminalTranscriptWindow(
+      filePath,
+      session.id,
+      () => provider.createTerminalTranscriptLineDecoder!(session.id),
+    );
+  }
+  // Re-insert so the first key is always the least recently used.
+  windows.delete(session.id);
+  windows.set(session.id, window);
+  while (windows.size > MAX_CACHED_SESSIONS) {
+    const oldest = windows.keys().next();
+    if (oldest.done) break;
+    windows.delete(oldest.value);
+  }
+  return { kind: 'window', window };
+}
+
+/** A transcript that vanished mid-read is the same "nothing to show" as none. */
+function nullIfMissing(error: unknown): null {
+  if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+  throw error;
+}
 
 function rememberDecoded(sessionId: string, entry: CacheEntry): void {
   // Map iterates in insertion order; re-inserting moves a session to the back,
@@ -219,6 +282,12 @@ export async function readTerminalToolCallParams(
   toolUseId: string,
   userId?: string,
 ): Promise<Record<string, any> | null> {
+  const located = await locateTranscriptWindow(session, userId);
+  if (located.kind === 'missing') return null;
+  if (located.kind === 'window') {
+    return located.window.findToolParams(toolUseId).catch(nullIfMissing);
+  }
+
   const state = await readTerminalSessionReplayState(session, userId);
   if (!state) return null;
 
@@ -231,11 +300,29 @@ export async function readTerminalToolCallParams(
   return null;
 }
 
-/** Page a terminal session's transcript using the same cursor contract as Tessera history. */
+/** Image bytes a tool call recorded inline in the transcript, if it did. */
+export async function readTerminalTranscriptImage(
+  session: dbSessions.SessionRow,
+  toolUseId: string,
+  userId?: string,
+): Promise<TranscriptImage | null> {
+  const located = await locateTranscriptWindow(session, userId);
+  if (located.kind !== 'window') return null;
+  return located.window.readImage(toolUseId).catch(nullIfMissing);
+}
+
+/**
+ * Page a terminal session's transcript. `beforeBytes` and `fromBytes` are
+ * cursors taken from an earlier page's `nextBeforeBytes`.
+ */
 export async function readTerminalSessionHistory(
   session: dbSessions.SessionRow,
-  options: { limit?: number; beforeBytes?: number; userId?: string } = {},
+  options: TranscriptPageOptions & { userId?: string } = {},
 ): Promise<TerminalSessionHistoryPage | null> {
+  const located = await locateTranscriptWindow(session, options.userId);
+  if (located.kind === 'missing') return null;
+  if (located.kind === 'window') return located.window.readPage(options).catch(nullIfMissing);
+
   const state = await readTerminalSessionReplayState(session, options.userId);
   if (!state) return null;
 
