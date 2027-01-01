@@ -294,6 +294,7 @@ const allowedShortcuts = new Set([
   'toggle-sidebar',
   'toggle-view',
   'toggle-terminal-view',
+  'toggle-master',
   'stop-session',
   'archive-session',
   'split-right',

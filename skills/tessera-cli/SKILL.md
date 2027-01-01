@@ -39,13 +39,13 @@ Use `--side` when the user wants it at the side, in the next panel, or visible w
 
 ## Notify the user's phone
 
-Send a phone notification only when the user asked to be notified, for example "tell me when it's done". Send it once, as the last step after the work and its verification are finished, or when that work cannot continue without the user:
+The message arrives in the user's Telegram chat with the Tessera Master. Send one only when the user asked to be notified, for example "tell me when it's done". Send it once, as the last step after the work and its verification are finished, or when that work cannot continue without the user:
 
 ```sh
 "$TESSERA_CLI_COMMAND" notify "Build finished: 2 of 40 tests fail" --json
 ```
 
-Write one line of at most 300 characters in the user's language and lead with the outcome. Tessera adds the Session title and a link. The text passes through Telegram, so leave out code, logs, file contents, and credentials. On `NOTIFICATION_NOT_CONFIGURED`, tell the user to connect Telegram in Tessera Settings > General. On `NOTIFICATION_FAILED`, report it in your answer instead of repeating the command.
+Write one line in the user's language and lead with the outcome. Tessera adds the Session title and a link. The text passes through Telegram, so leave out code, logs, file contents, and credentials. On `NOTIFICATION_NOT_CONFIGURED`, tell the user to connect Telegram in the Master's settings in Tessera. On `NOTIFICATION_FAILED`, report it in your answer instead of repeating the command.
 
 ## Select resources safely
 

@@ -104,7 +104,7 @@ export function TerminalInputBar({
   return (
     <div
       className={cn(
-        'shrink-0 border-t border-black/10 bg-(--chat-bg) p-2 dark:border-white/10',
+        '[anchor-name:--phone-composer] shrink-0 border-t border-black/10 bg-(--chat-bg) p-2 dark:border-white/10',
         !isTabActive && 'hidden',
       )}
       data-testid="terminal-input-bar"

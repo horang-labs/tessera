@@ -32,6 +32,7 @@ import { MemoryPanel } from "@/components/memory/memory-panel";
 import { ImageGenerationsPanel } from "@/components/image-generation/image-generations-panel";
 import { cn } from "@/lib/utils";
 import { PHONE_TOUCH_TARGET } from "@/lib/ui/touch-target";
+import { useMasterStore } from "@/stores/master-store";
 import { ElectronWindowControls } from "@/components/layout/electron-window-controls";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { useCloseOnEscape } from "@/hooks/use-close-on-escape";
@@ -104,6 +105,7 @@ export function GitPanel({
   const electronPlatform = useElectronPlatform();
   const isWindowsElectron = electronPlatform === "win32";
   const isLinuxElectron = electronPlatform === "linux";
+  const masterPanelOpen = useMasterStore((state) => state.mode === 'dock');
   const isPhoneViewport = usePhoneViewport();
   const controller = useSharedGitPanelController();
   // The selection lives in the store so a preparation badge can send the user
@@ -306,7 +308,7 @@ export function GitPanel({
     >
       {isWindowsElectron || isLinuxElectron ? (
         <div className="electron-drag flex h-[40px] shrink-0 items-stretch justify-end border-b border-(--electron-titlebar-border) bg-(--electron-titlebar-bg)">
-          {isLinuxElectron ? <ElectronWindowControls /> : null}
+          {isLinuxElectron && !masterPanelOpen ? <ElectronWindowControls /> : null}
         </div>
       ) : null}
 

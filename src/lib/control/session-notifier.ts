@@ -1,48 +1,44 @@
 import { getSession } from '@/lib/db/sessions';
-import { sendTelegramNotification, TelegramError } from '@/lib/notifications/telegram';
+import { getMasterHost } from '@/lib/master/host';
+import { TelegramError } from '@/lib/notifications/telegram';
 import { loadMachineSettings } from '@/lib/settings/machine-settings';
 import { ControlOperationError, type ControlSessionNotifier } from './service';
 import { createRequiredControlUserIdResolver } from './required-user-context';
 
-/** The message comes first because a phone's push preview shows only the first lines. */
-export function formatSessionNotification(input: {
-  sessionId: string;
-  title: string;
-  message: string;
-  advertisedAddress: string | null;
-}): string {
-  const lines = [input.message, '', input.title];
-  if (input.advertisedAddress) {
-    const link = new URL('/chat', input.advertisedAddress);
-    link.searchParams.set('session', input.sessionId);
-    lines.push(link.toString());
-  }
-  return lines.join('\n');
+export function buildSessionLink(sessionId: string, advertisedAddress: string | null): string | undefined {
+  if (!advertisedAddress) return undefined;
+  const link = new URL('/chat', advertisedAddress);
+  link.searchParams.set('session', sessionId);
+  return link.toString();
 }
 
-/** Push one line from the calling Session to the user's phone. */
-export function createTelegramControlSessionNotifier(options: {
+/** Everything written to the user arrives in their one chat, the one with the Master. */
+export function createMasterControlSessionNotifier(options: {
   resolveUserId?: () => Promise<string | undefined>;
 }): ControlSessionNotifier {
   const requireUserId = createRequiredControlUserIdResolver(options);
   return {
-    async notify(sessionId, message) {
+    async notify(from, message) {
       const userId = await requireUserId();
-      const session = getSession(sessionId);
-      if (!session || session.deleted) {
-        throw new ControlOperationError('SESSION_NOT_FOUND', 'Session not found.', 404, { sessionId });
+      const session = 'sessionId' in from ? getSession(from.sessionId) : undefined;
+      if ('sessionId' in from && (!session || session.deleted)) {
+        throw new ControlOperationError('SESSION_NOT_FOUND', 'Session not found.', 404, { sessionId: from.sessionId });
       }
-      const { advertisedAddress } = await loadMachineSettings();
+      const host = await getMasterHost(userId);
+      if (!host) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'The Master is not running.', 503);
+      const link = session && buildSessionLink(session.id, (await loadMachineSettings()).advertisedAddress);
       try {
-        await sendTelegramNotification(userId, formatSessionNotification({
-          sessionId, title: session.title, message, advertisedAddress,
-        }));
+        await host.master.relay({
+          from: 'source' in from ? from.source : session!.title,
+          sessionId: session?.id,
+          text: link ? `${message}\n\n${link}` : message,
+        });
       } catch (error) {
         if (!(error instanceof TelegramError)) throw error;
         if (error.code === 'not_connected') {
           throw new ControlOperationError(
             'NOTIFICATION_NOT_CONFIGURED',
-            'Phone notifications are not connected. The user can connect Telegram in Tessera Settings > General.',
+            'The Master has no Telegram chat with the user. They can connect it in the Master\'s settings in Tessera.',
             409,
           );
         }

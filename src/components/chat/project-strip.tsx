@@ -23,7 +23,9 @@ import { useElectronPlatform } from '@/hooks/use-electron-platform';
 import { useI18n } from '@/lib/i18n';
 import { FeedbackDialog } from '@/components/feedback/feedback-dialog';
 import { ProviderUsageRail } from './provider-usage-rail';
+import { MasterButton } from '@/components/master/master-button';
 import { GitHubStarButton } from '@/components/github/github-star-button';
+import { useMasterStore } from '@/stores/master-store';
 import { useWorkspacePeekStore } from '@/stores/workspace-peek-store';
 import {
   useLoadedProjectViews,
@@ -40,12 +42,15 @@ interface ProjectStripProps {
    * board window (add project, remove project, bottom action stack).
    */
   hideManagementActions?: boolean;
+  /** The Master has no place of its own on screen right now. */
+  showMaster?: boolean;
 }
 
 export function ProjectStrip({
   onAddProject,
   onRemoveProject,
   hideManagementActions = false,
+  showMaster = false,
 }: ProjectStripProps) {
   const { t } = useI18n();
   const projects = useLoadedProjectViews();
@@ -70,6 +75,7 @@ export function ProjectStrip({
   }, [hideManagementActions]);
 
   const handleProjectSelect = useCallback((projectDir: string) => {
+    useMasterStore.getState().stepAside();
     useWorkspacePeekStore.getState().close();
     setSelectedProjectDir(projectDir);
     useTabStore.getState().switchProject(projectDir);
@@ -186,6 +192,8 @@ export function ProjectStrip({
         </button>
       </Tooltip>
 
+      {showMaster && <MasterButton />}
+
       <div className="w-6 mx-auto border-t border-(--divider)" />
 
       {/* Project icon list.
@@ -274,6 +282,7 @@ export function ProjectStrip({
             size="icon-lg"
             className="rounded-none max-sm:!w-8 max-sm:!h-8 max-sm:!min-w-0 max-sm:!min-h-0"
             onClick={() => {
+              useMasterStore.getState().stepAside();
               const tabStore = useTabStore.getState();
               const existing = tabStore.findSessionLocation(SKILLS_DASHBOARD_SESSION_ID);
               if (existing) {

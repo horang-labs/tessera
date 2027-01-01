@@ -186,8 +186,8 @@ export function createControlHttpHandler(options: {
       if (pathname === `${CONTROL_ROUTE_PREFIX}/current-session/notify`) {
         requireMethod(request, 'POST');
         const body = await readJsonObject(request);
-        rejectUnknownFields(body, ['message'], 'Notify');
-        writeSuccess(response, await service.notify(body.message, context));
+        rejectUnknownFields(body, ['message', 'source'], 'Notify');
+        writeSuccess(response, await service.notify(body, context));
         return true;
       }
 

@@ -1,4 +1,3 @@
-import { MAX_NOTIFICATION_LENGTH } from '@/lib/notifications/telegram';
 import type { SessionSummary } from '../session/session-summary';
 import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import {
@@ -416,8 +415,12 @@ export interface ControlStatusDto {
   callerContext: Omit<ControlCallerContext, 'agentEnvironment'> | null;
 }
 
+const MAX_NOTIFICATION_CHARS = 16_000;
+const MAX_SOURCE_CHARS = 60;
+
 export interface ControlSessionNotifier {
-  notify(sessionId: string, message: string): Promise<void>;
+  /** `from` is the calling Session, or the name an outside program gave itself. */
+  notify(from: { sessionId: string } | { source: string }, message: string): Promise<void>;
 }
 
 export type SessionProgressPatch = Partial<Pick<SessionSummary, 'title' | 'purpose' | 'progress' | 'stage' | 'remaining'>>;
@@ -425,7 +428,7 @@ type SessionProgress = { sessionId: string; title: string; titlePinned: boolean;
 
 export interface ControlService {
   sessionProgress(context: ControlCallerContext, fields?: Record<string, unknown>): Promise<SessionProgress>;
-  notify(message: unknown, context: ControlCallerContext): Promise<{ sessionId: string; sent: true }>;
+  notify(body: { message?: unknown; source?: unknown }, context: ControlCallerContext): Promise<{ sessionId: string | null; sent: true }>;
   status(context: ControlCallerContext): Promise<ControlStatusDto>;
   listProjects(context: ControlCallerContext): Promise<{ projects: PublicProjectDto[] }>;
   showProject(projectId: string, context: ControlCallerContext): Promise<PublicProjectDto>;
@@ -898,19 +901,26 @@ export function createControlService(options: {
       return { sessionId, opened: true, openedClients: outcome.openedClients };
     },
 
-    async notify(message, context) {
-      if (!context.sessionId) throw new ControlOperationError('CALLER_CONTEXT_UNAVAILABLE', 'A managed caller Session is required.', 400);
-      if (!options.sessionNotifier) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Phone notifications are unavailable.', 503);
-      const trimmed = typeof message === 'string' ? message.trim() : '';
-      if (!trimmed || Array.from(trimmed).length > MAX_NOTIFICATION_LENGTH || /\p{Cc}/u.test(trimmed)) {
+    async notify(body, context) {
+      if (!options.sessionNotifier) throw new ControlOperationError('INSTANCE_UNAVAILABLE', 'Messages to the user are unavailable.', 503);
+      const message = typeof body.message === 'string' ? body.message.replace(/\r\n?/g, '\n').trim() : '';
+      if (!message || message.length > MAX_NOTIFICATION_CHARS || /[^\P{Cc}\n\t]/u.test(message)) {
         throw new ControlOperationError(
-          'INVALID_USAGE',
-          `A notification must be a single line of 1-${MAX_NOTIFICATION_LENGTH} characters.`,
-          400,
+          'INVALID_USAGE', `A message must be plain text of 1-${MAX_NOTIFICATION_CHARS} characters.`, 400,
         );
       }
-      await options.sessionNotifier.notify(context.sessionId, trimmed);
-      return { sessionId: context.sessionId, sent: true };
+      if (context.sessionId) {
+        await options.sessionNotifier.notify({ sessionId: context.sessionId }, message);
+        return { sessionId: context.sessionId, sent: true };
+      }
+      const source = typeof body.source === 'string' ? body.source.trim() : '';
+      if (!source || source.length > MAX_SOURCE_CHARS || /\p{Cc}/u.test(source)) {
+        throw new ControlOperationError(
+          'INVALID_USAGE', `Outside a Session, say who is writing with --source (one line of 1-${MAX_SOURCE_CHARS} characters).`, 400,
+        );
+      }
+      await options.sessionNotifier.notify({ source }, message);
+      return { sessionId: null, sent: true };
     },
 
     async sessionProgress(context, fields) {

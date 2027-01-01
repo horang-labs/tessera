@@ -1,5 +1,6 @@
 'use client';
 
+import { stepAsidePhoneSidebar } from '@/lib/viewport/phone-overlay-step-aside';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { ChevronRight, Plus, Tag } from 'lucide-react';
@@ -64,6 +65,7 @@ async function createSessionInTask(
   requestedProviderId?: string,
   requestedExecutionMode?: AgentExecutionMode,
 ) {
+  stepAsidePhoneSidebar();
   try {
     const panelState = usePanelStore.getState();
     const tabData = selectActiveTab(panelState);

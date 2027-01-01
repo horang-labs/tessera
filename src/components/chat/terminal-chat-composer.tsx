@@ -330,7 +330,7 @@ export const TerminalChatComposer = memo(forwardRef<TerminalChatComposerHandle, 
     : t('chat.terminalComposerLabel');
 
   return (
-    <div className="shrink-0 pb-2 pt-0">
+    <div className="[anchor-name:--phone-composer] shrink-0 pb-2 pt-0">
       <div className={cn('w-full', isSinglePanel ? SINGLE_PANEL_CONTENT_SHELL : 'px-4')}>
         {/* 컴포저와 같은 shell — 메시지 열에 정렬된다. */}
         <MessageRowShell>

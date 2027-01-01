@@ -58,6 +58,7 @@
   ],
   "scripts": {
     "vendor:xterm-linux-ime": "node scripts/build-xterm-linux-ime.mjs",
+    "vendor:pi-agent": "node scripts/build-pi-agent.mjs",
     "dev": "cross-env NODE_ENV=development tsx server.ts",
     "build": "cross-env TURBOPACK= __NEXT_DEV_SERVER= __NEXT_PROCESSED_ENV= NODE_ENV=production next build --webpack",
     "build:telemetry": "node scripts/with-posthog-telemetry-build.mjs npm run build",

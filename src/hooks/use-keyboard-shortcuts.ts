@@ -21,6 +21,7 @@ import { usePanelStore, selectActiveTab, EMPTY_PANELS } from '@/stores/panel-sto
 import { useTabStore } from '@/stores/tab-store';
 import { useBoardStore } from '@/stores/board-store';
 import { useSessionStore } from '@/stores/session-store';
+import { useMasterStore } from '@/stores/master-store';
 import { useTerminalViewModeStore } from '@/stores/terminal-view-mode-store';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
 import { toast } from '@/stores/notification-store';
@@ -154,7 +155,9 @@ export function useKeyboardShortcuts(_options: UseKeyboardShortcutsOptions = {})
   const handleNavigateTab = useCallback((direction: TabNavigationDirection) => {
     const tabStore = useTabStore.getState();
     const targetTabId = getAdjacentTabId(tabStore.tabs, tabStore.activeTabId, direction);
-    if (targetTabId) tabStore.setActiveTab(targetTabId);
+    if (!targetTabId) return;
+    useMasterStore.getState().stepAside();
+    tabStore.setActiveTab(targetTabId);
   }, []);
 
   const handleToggleSidebar = useCallback(() => {
@@ -260,6 +263,7 @@ export function useKeyboardShortcuts(_options: UseKeyboardShortcutsOptions = {})
     'toggle-sidebar': handleToggleSidebar,
     'toggle-view':    handleToggleView,
     'toggle-terminal-view': handleToggleTerminalView,
+    'toggle-master': () => useMasterStore.getState().toggleByKeyboard(),
     'stop-session': () => handleSessionAction('stop'),
     'archive-session': () => handleSessionAction('archive'),
     'split-right':    handleSplitRight,

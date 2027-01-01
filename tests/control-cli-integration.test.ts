@@ -56,7 +56,7 @@ test('session progress uses the injected caller and round trips a partial update
   }
 });
 
-test('notify sends one line from the calling Session and rejects malformed messages', async () => {
+test('notify writes to the user from a Session or a named outside program', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tessera-cli-notify-'));
   const runtime = await startRuntime(root, 'notify', { id: 'p', decodedPath: '/p', displayName: 'P', visible: true });
   const invoke = (args: string[], id = 'caller') => runCli(
@@ -71,10 +71,16 @@ test('notify sends one line from the calling Session and rejects malformed messa
       { sessionId: 'caller', kind: 'notify', value: '빌드 끝, 테스트 2개 실패' },
     ]);
     assert.equal((await invoke(['two', 'words'])).code, 2);
-    assert.equal(JSON.parse((await invoke(['a\nb'])).stdout).error.code, 'INVALID_USAGE');
-    assert.equal(JSON.parse((await invoke(['x'.repeat(301)])).stdout).error.code, 'INVALID_USAGE');
-    assert.equal(JSON.parse((await invoke(['done'], '')).stdout).error.code, 'CALLER_CONTEXT_UNAVAILABLE');
+    assert.equal(JSON.parse((await invoke(['a\u0007b'])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['x'.repeat(16_001)])).stdout).error.code, 'INVALID_USAGE');
+    assert.equal(JSON.parse((await invoke(['done'], '')).stdout).error.code, 'INVALID_USAGE', 'an outside program names itself');
     assert.equal(runtime.sessionControls.length, 1);
+
+    const file = path.join(root, 'summary.txt');
+    await fs.writeFile(file, '첫 줄\n둘째 줄\n');
+    const outside = await invoke(['--source', '카톡 요약', '--file', file], '');
+    assert.deepEqual(JSON.parse(outside.stdout).data, { sessionId: null, sent: true });
+    assert.deepEqual(runtime.sessionControls.at(-1), { sessionId: '카톡 요약', kind: 'notify', value: '첫 줄\n둘째 줄' });
   } finally {
     await runtime.close();
     await fs.rm(root, { recursive: true, force: true });
@@ -990,8 +996,8 @@ async function startRuntime(
   });
   const serviceOptions = {
     sessionNotifier: {
-      notify: async (sessionId: string, message: string) => {
-        sessionControls.push({ sessionId, kind: 'notify', value: message });
+      notify: async (from: { sessionId: string } | { source: string }, message: string) => {
+        sessionControls.push({ sessionId: 'source' in from ? from.source : from.sessionId, kind: 'notify', value: message });
       },
     },
     sessionProgress: async (sessionId: string, fields?: import('../src/lib/control/service').SessionProgressPatch) => ({

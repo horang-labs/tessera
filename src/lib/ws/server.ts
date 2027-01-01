@@ -275,7 +275,7 @@ export class WebSocketServer {
     const wsSet = this.connections.get(userId);
 
     if (!wsSet || wsSet.size === 0) {
-      logger.warn({ userId }, 'Cannot send to user, no connections');
+      logger.debug({ userId }, 'Cannot send to user, no connections');
       return 0;
     }
 

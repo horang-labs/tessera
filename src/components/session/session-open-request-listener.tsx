@@ -9,10 +9,11 @@ import { handleWorkspaceFileRequest } from '@/lib/workspace-tabs/workspace-file-
 import { wsClient } from '@/lib/ws/client';
 import type { WorkspaceFileRequestOutcome } from '@/lib/ws/message-types';
 import { useBoardStore } from '@/stores/board-store';
+import { useMasterStore } from '@/stores/master-store';
 import { toast } from '@/stores/notification-store';
 
 /** Open a Session named outside the sidebar, reporting problems as toasts. */
-function useShowNamedSession(): (sessionId: string) => Promise<boolean> {
+export function useShowNamedSession(): (sessionId: string) => Promise<boolean> {
   const { t } = useI18n();
   const { materializeSession, viewSession } = useSessionNavigation();
   const latest = useRef({ materializeSession, viewSession, t });
@@ -26,6 +27,7 @@ function useShowNamedSession(): (sessionId: string) => Promise<boolean> {
       materializeSession: materialize,
       viewSession: view,
     });
+    if (result.status === 'opened') useMasterStore.getState().stepAside();
     if (result.status === 'not_found') toast.error(translate('errors.sessionNotFound'));
     if (result.status === 'opened' && result.historyLoad) {
       result.historyLoad.catch(() => toast.error(translate('errors.sessionLoadFailed')));

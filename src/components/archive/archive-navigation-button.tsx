@@ -5,6 +5,7 @@ import { useArchiveRetentionProgress, isArchiveRetentionActive } from '@/hooks/u
 import { useI18n } from '@/lib/i18n';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
+import { useMasterStore } from '@/stores/master-store';
 import { useTabStore } from '@/stores/tab-store';
 import { ARCHIVE_DASHBOARD_SESSION_ID } from '@/lib/constants/special-sessions';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
@@ -26,6 +27,7 @@ export function ArchiveNavigationButton() {
         size="icon-lg"
         className="rounded-none max-sm:!w-8 max-sm:!h-8 max-sm:!min-w-0 max-sm:!min-h-0"
         onClick={() => {
+          useMasterStore.getState().stepAside();
           const tabStore = useTabStore.getState();
           const existing = tabStore.findSessionLocation(ARCHIVE_DASHBOARD_SESSION_ID);
           if (existing) {

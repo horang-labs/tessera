@@ -16,6 +16,7 @@ import { ensureAppSecret } from '../src/lib/auth/app-secret';
 import { wsServer } from '../src/lib/ws/server';
 import { processManager } from '../src/lib/cli/process-manager';
 import { getAgentEnvironment } from '../src/lib/cli/spawn-cli';
+import { startMaster, stopMaster } from '../src/lib/master/host';
 import { resolveServerDefaultUserId } from '../src/lib/server-default-user';
 import { rateLimitPoller } from '../src/lib/rate-limit/poller';
 import { taskPrPoller } from '../src/lib/github/task-pr-poller';
@@ -274,6 +275,10 @@ initDatabase().then(async () => {
 
       wsServer.start(server);
       await startArchivedWorktreeRetention();
+      void startMaster({
+        control: controlRuntime.service,
+        resolveUserId: resolveServerDefaultUserId,
+      }).catch((error) => logger.error({ error }, 'The Master failed to start'));
       void restoreSessionRuntimes((request) => providerLaunchModule.launch(request));
       startOomDiagnostics();
       // Only now can a direct listener serve /ws, so bind it after the
@@ -357,6 +362,7 @@ initDatabase().then(async () => {
     logger.info({ reason }, 'Shutting down server...');
 
     try {
+      await stopMaster();
       logger.info('Closing remote access listeners...');
       await directListeners.closeAll();
 

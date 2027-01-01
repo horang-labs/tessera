@@ -18,6 +18,7 @@ import { installTaskPrStatusBroadcast, uninstallTaskPrStatusBroadcast } from './
 import { installSessionPrStatusBroadcast, uninstallSessionPrStatusBroadcast } from './src/lib/github/session-pr-broadcast';
 import { ensureRSAKeys } from './src/lib/auth/keys';
 import { ensureAppSecret } from './src/lib/auth/app-secret';
+import { startMaster, stopMaster } from './src/lib/master/host';
 import { resolveServerDefaultUserId } from './src/lib/server-default-user';
 import { SettingsManager } from './src/lib/settings/manager';
 import {
@@ -144,6 +145,10 @@ async function startServer() {
       // project or mounted panels (including the all-project Running board).
       void restoreSessionRuntimes((request) => providerLaunchModule.launch(request));
       await startArchivedWorktreeRetention();
+      void startMaster({
+        control: controlRuntime.service,
+        resolveUserId: resolveServerDefaultUserId,
+      }).catch((error) => logger.error({ error }, 'The Master failed to start'));
 
       // Pay the first ConPTY spawn cost (~seconds on Windows) before the user
       // opens their first terminal.
@@ -211,6 +216,7 @@ async function startServer() {
     forceExitTimer.unref();
 
     try {
+      await stopMaster();
       logger.info('Closing WebSocket connections...');
       await wsServer.shutdown();
 
