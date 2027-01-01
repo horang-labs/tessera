@@ -31,6 +31,8 @@ export interface PiUserMessage {
   timestamp: number;
   /** Set by the Master: which input this message came from. */
   inputId?: string;
+  /** Set by the Master: files of the pictures in it, whose bytes are not saved with the conversation. */
+  pictures?: Array<{ path: string; mimeType: string }>;
 }
 
 export interface PiAssistantMessage {

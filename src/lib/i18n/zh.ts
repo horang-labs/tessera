@@ -1830,6 +1830,8 @@ export const zh: I18nMessages = {
     send: '发送',
     stop: '停止',
     sendFailed: '消息发送失败。',
+    pictureGone: '此图片已过保存期,无法显示。',
+    resize: '调整主控宽度',
     loadFailed: '无法连接主控。',
     retry: '重试',
     model: '模型',

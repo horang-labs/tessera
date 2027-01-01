@@ -1814,6 +1814,8 @@ export interface I18nMessages {
     send: string;
     stop: string;
     sendFailed: string;
+    pictureGone: string;
+    resize: string;
     loadFailed: string;
     retry: string;
     model: string;

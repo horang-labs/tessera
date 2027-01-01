@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { PreviewMarkdown } from '@/components/chat/preview-markdown';
+import { ScrollToBottomButton } from '@/components/ui/scroll-to-bottom-button';
+import { copyToClipboard } from '@/lib/copy-to-clipboard';
 import { useI18n } from '@/lib/i18n';
 import type { MasterDecision, MasterEntry, MasterSnapshot } from '@/lib/master/types';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
 import { PHONE_TOUCH_TARGET_HEIGHT } from '@/lib/ui/touch-target';
 import { cn } from '@/lib/utils';
-import { useMasterStore } from '@/stores/master-store';
+import { MASTER_MESSAGES_ID, useMasterStore } from '@/stores/master-store';
 import { DecisionCard } from './master-decisions';
 import { MasterPictures } from './master-pictures';
 
@@ -25,6 +28,7 @@ export function MasterConversation({ snapshot, onUseExample, isShownBeside, cent
   const { t, language } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
+  const [isAway, setIsAway] = useState(false);
   const { entries, draft, running } = snapshot;
 
   // Stay at the newest message unless the user scrolled up to read.
@@ -71,11 +75,14 @@ export function MasterConversation({ snapshot, onUseExample, isShownBeside, cent
   }
 
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
+      data-session-messages={MASTER_MESSAGES_ID}
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         followRef.current = scrollHeight - scrollTop - clientHeight < FOLLOW_DISTANCE_PX;
+        setIsAway(!followRef.current);
       }}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3"
       data-testid="master-conversation"
@@ -97,6 +104,40 @@ export function MasterConversation({ snapshot, onUseExample, isShownBeside, cent
         )}
       </ol>
     </div>
+      {isAway && (
+        <ScrollToBottomButton
+          onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })}
+          title={t('chat.scrollToBottom')}
+          telemetryTarget={{ control: 'master.scroll_bottom', surface: 'master' }}
+        />
+      )}
+    </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [isCopied, setIsCopied] = useState(false);
+  const label = t(isCopied ? 'chat.copied' : 'chat.copy');
+  return (
+    <button
+      {...telemetryClickAttributes('master.message.copy', 'master')}
+      type="button"
+      onClick={() => void copyToClipboard(text).then((done) => {
+        if (!done) return;
+        setIsCopied(true);
+        setTimeout(() => setIsCopied(false), 2_000);
+      })}
+      aria-label={label}
+      className={cn(
+        'inline-flex items-center gap-1 rounded px-1 text-[10px] text-(--text-muted) transition-opacity hover:text-(--text-primary) focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100',
+        PHONE_TOUCH_TARGET_HEIGHT,
+      )}
+      data-testid="master-copy"
+    >
+      {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+      {label}
+    </button>
   );
 }
 
@@ -153,27 +194,34 @@ function Entry({ entry, language }: { entry: MasterEntry; language: string }) {
   }
   if (entry.kind === 'user') {
     return (
-      <li className="flex flex-col items-end">
+      <li className="group flex flex-col items-end">
         {entry.about && (
           <span className="mb-0.5 max-w-[88%] truncate text-[11px] text-(--text-muted)">{entry.about}</span>
         )}
-        <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-xl border border-(--msg-user-bubble-border) bg-(--msg-user-bubble) px-3 py-2 text-sm text-(--msg-user-text)">
-          {entry.text}
-        </p>
-        <span className="mt-0.5 text-[10px] text-(--text-muted)">
+        {entry.pictures && <div className="w-[88%]"><MasterPictures pictures={entry.pictures} /></div>}
+        {entry.text && (
+          <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-xl border border-(--msg-user-bubble-border) bg-(--msg-user-bubble) px-3 py-2 text-sm text-(--msg-user-text)">
+            {entry.text}
+          </p>
+        )}
+        <span className="mt-0.5 flex items-center gap-1 text-[10px] text-(--text-muted)">
+          {entry.text && <CopyButton text={entry.text} />}
           {entry.surface === 'telegram' ? `${t('master.viaTelegram')} · ${time}` : time}
         </span>
       </li>
     );
   }
   return (
-    <li className="min-w-0 break-words text-sm text-(--text-primary)">
+    <li className="group min-w-0 break-words text-sm text-(--text-primary)">
       {entry.about && <p className="mb-0.5 truncate text-[11px] text-(--text-muted)">{entry.about}</p>}
       {entry.pictures && <MasterPictures pictures={entry.pictures} />}
       {entry.relay
         ? <p className="whitespace-pre-wrap border-l-2 border-(--divider) pl-3 text-(--text-secondary)">{entry.text}</p>
         : entry.text && <PreviewMarkdown content={closeBold(entry.text)} />}
-      <span className="text-[10px] text-(--text-muted)">{time}</span>
+      <span className="flex items-center gap-1 text-[10px] text-(--text-muted)">
+        {time}
+        {entry.text && <CopyButton text={entry.text} />}
+      </span>
     </li>
   );
 }

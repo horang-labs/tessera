@@ -1830,6 +1830,8 @@ export const ja: I18nMessages = {
     send: '送信',
     stop: '停止',
     sendFailed: 'メッセージを送信できませんでした。',
+    pictureGone: 'この画像は保存期間が過ぎて表示できません。',
+    resize: 'マスターの幅を変更',
     loadFailed: 'マスターに接続できませんでした。',
     retry: '再試行',
     model: 'モデル',

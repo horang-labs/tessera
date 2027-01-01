@@ -114,7 +114,7 @@ export function ImageLightbox({ src, alt, onClose, autoFocus = false }: ImageLig
   return createPortal(
     <div
       {...telemetryClickAttributes('message.image.close', 'message')}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/80"
+      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black/80"
       onClick={handleOverlayClick}
       onPointerDownCapture={() => {
         if (!panRef.current) suppressClickRef.current = false;

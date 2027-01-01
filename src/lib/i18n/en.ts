@@ -1833,6 +1833,8 @@ export const en: I18nMessages = {
     send: 'Send',
     stop: 'Stop',
     sendFailed: 'The message could not be sent.',
+    pictureGone: 'This picture is no longer kept.',
+    resize: 'Resize the Master',
     loadFailed: 'The Master could not be reached.',
     retry: 'Try again',
     model: 'Model',

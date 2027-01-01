@@ -271,3 +271,40 @@ test('pictures the user asked for are sent, and nothing but pictures', async () 
   assert.equal(await readKeptPicture('../state-pictures.json'), null);
   await m.master.close();
 });
+
+test('a picture stays in view for later questions, and only its path is saved', async () => {
+  const { keepPicture, getKeptPicturePath, readSentPicture } = await import('../src/lib/master/pictures');
+  const { MAX_PICTURE_BYTES } = await import('../src/lib/master/types');
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40)]);
+  const picture = readSentPicture(png.toString('base64'));
+  assert.ok(picture);
+  assert.equal(readSentPicture(Buffer.from('<svg onload=alert(1)>').toString('base64')), null);
+  assert.equal(readSentPicture(Buffer.concat([png, Buffer.alloc(MAX_PICTURE_BYTES)]).toString('base64')), null);
+
+  const id = await keepPicture(picture);
+  const file = getKeptPicturePath(id);
+  const { master, store, seen, settle } = await createMaster('kept-picture', [() => say('A cat'), () => say('Grey')]);
+  await master.send('What is this?', 'app', [{ path: file, mimeType: picture.mimeType }], {
+    pictures: [{ id, caption: '' }], files: [file],
+  });
+  await settle(() => store.data.entries.some((entry) => entry.text === 'A cat'));
+  assert.ok(JSON.stringify(seen[0]!.messages).includes(`[Attached file: ${file}]`));
+  assert.ok(!JSON.stringify(store.data.messages).includes('"type":"image"'));
+  assert.deepEqual(store.data.entries.find((entry) => entry.text === 'What is this?')?.pictures, [{ id, caption: '' }]);
+
+  await master.send('Which colour?', 'app');
+  await settle(() => store.data.entries.some((entry) => entry.text === 'Grey'));
+  const earlier = seen[1]!.messages.find((message) => message.role === 'user')!;
+  assert.ok(Array.isArray(earlier.content));
+  assert.deepEqual(earlier.content.at(-1), { type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
+});
+
+test('attachments are numbered as they are shown', async () => {
+  const { buildMasterMessage } = await import('../src/lib/master/message-attachments');
+  const image = (id: number) => ({ kind: 'image' as const, id, base64: `b${id}`, mediaType: 'image/png' as const });
+  const file = { kind: 'file' as const, id: 9, fileName: 'a.txt', serverPath: '/tmp/a.txt' };
+  assert.deepEqual(buildMasterMessage('[📷 3] look', [image(3)]), { text: 'look', pictures: ['b3'], files: [] });
+  assert.deepEqual(buildMasterMessage('[📷 4] after [📷 2] with [📎 9]', [image(2), image(4), file]), {
+    text: '[📷 2] after [📷 1] with 📎 a.txt', pictures: ['b2', 'b4'], files: ['/tmp/a.txt'],
+  });
+});

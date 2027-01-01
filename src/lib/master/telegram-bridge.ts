@@ -19,7 +19,7 @@ import { TelegramBoard } from './telegram-board';
 import { escapeHtml, markdownToTelegramHtml, splitForTelegram, splitPlainText } from './telegram-format';
 import { renderBoard, renderDecision, renderSettledDecision, renderTitle } from './telegram-messages';
 import { getTelegramTexts } from './telegram-texts';
-import type { MasterEntry, MasterPicture, MasterTelegramView } from './types';
+import { MAX_PICTURE_BYTES, type MasterEntry, type MasterPicture, type MasterTelegramView } from './types';
 
 const POLL_SECONDS = 50;
 const PAIRING_LIFETIME_MS = 10 * 60_000;
@@ -29,7 +29,6 @@ const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
 const SEND_ATTEMPTS = 3;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_BUTTON_CHARS = 60;
 const MAX_MESSAGE_JOBS = 200;
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -582,7 +581,7 @@ export class TelegramBridge implements MasterMessenger {
     const attachments: string[] = [];
     const images: NonNullable<MasterInput['images']> = [];
     const file = message.document
-      ?? message.photo?.filter((photo) => (photo.file_size ?? 0) <= MAX_IMAGE_BYTES).at(-1);
+      ?? message.photo?.filter((photo) => (photo.file_size ?? 0) <= MAX_PICTURE_BYTES).at(-1);
     if (file) {
       try {
         const saved = await this.saveFile(file.file_id, message.document?.file_name);
@@ -630,7 +629,7 @@ export class TelegramBridge implements MasterMessenger {
     const mimeType = IMAGE_TYPES[path.extname(name).toLowerCase()];
     return {
       agentPath: formatPathForAgentDisplay(target, await getAgentEnvironment(this.master.userId)),
-      image: mimeType && data.length <= MAX_IMAGE_BYTES ? { path: target, mimeType } : null,
+      image: mimeType && data.length <= MAX_PICTURE_BYTES ? { path: target, mimeType } : null,
     };
   }
 }

@@ -7,15 +7,16 @@ import { useShowNamedSession } from '@/components/session/session-open-request-l
 import { Button } from '@/components/ui/button';
 import { useElectronPlatform } from '@/hooks/use-electron-platform';
 import { usePhoneViewport } from '@/hooks/use-phone-viewport';
+import { useResize } from '@/hooks/use-resize';
 import { useI18n } from '@/lib/i18n';
 import { projectViewWorkspaceState } from '@/lib/projects/project-view-workspace-state-client';
 import { telemetryClickAttributes } from '@/lib/telemetry/ui-click';
 import { PHONE_TOUCH_TARGET, PHONE_TOUCH_TARGET_HEIGHT } from '@/lib/ui/touch-target';
 import { cn } from '@/lib/utils';
-import { useMasterStore } from '@/stores/master-store';
+import { MASTER_DOCK_DEFAULT_WIDTH, MASTER_DOCK_MIN_WIDTH, useMasterStore } from '@/stores/master-store';
 import { MasterIcon } from './master-icon';
 import { MasterBoard } from './master-board';
-import { MasterComposer, type ComposerContext } from './master-composer';
+import { MasterComposer, useMasterDraft, type ComposerContext, type MasterDraft } from './master-composer';
 import { MasterConversation } from './master-conversation';
 import { countWaiting } from './master-decisions';
 import { MasterJobDetail } from './master-job-detail';
@@ -31,27 +32,40 @@ interface MasterShellProps {
   compact: boolean;
   /** Space the sidebar, or the project strip alone, keeps on the left of the home screen. */
   leftInset: number;
+  /** What the docked conversation may take without squeezing the work beside it. */
+  maxDockWidth: number;
   /** The Session in front of the user. */
   openSessionId: string | null;
 }
 
 export function MasterShell(props: MasterShellProps) {
   const mode = useMasterStore((state) => state.mode);
-  return mode === 'closed' ? null : <OpenMaster {...props} home={mode === 'home' && !props.compact} />;
+  // Here, so that closing the Master to look at something keeps what was being written.
+  const draft = useMasterDraft();
+  return mode === 'closed' ? null : <OpenMaster {...props} draft={draft} home={mode === 'home' && !props.compact} />;
 }
 
-function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProps & { home: boolean }) {
+function OpenMaster({ compact, home, leftInset, maxDockWidth, openSessionId, draft }: MasterShellProps & { home: boolean; draft: MasterDraft }) {
   const { t } = useI18n();
   const snapshot = useMasterStore((state) => state.snapshot);
   const loadFailed = useMasterStore((state) => state.loadFailed);
   const { setMode, load, request } = useMasterStore.getState();
   const showSession = useShowNamedSession();
   const electronPlatform = useElectronPlatform();
+  const isDocked = !home && !compact;
+  const dockWidth = useMasterStore((state) => state.dockWidth);
+  const maxWidth = Math.max(MASTER_DOCK_MIN_WIDTH, maxDockWidth);
+  const { isDragging, handleMouseDown, handleDoubleClick } = useResize({
+    defaultWidth: Math.min(MASTER_DOCK_DEFAULT_WIDTH, maxWidth),
+    minWidth: MASTER_DOCK_MIN_WIDTH,
+    maxWidth,
+    onWidthChange: useMasterStore.getState().setDockWidth,
+    direction: 'left',
+  });
   const [view, setView] = useState<View>(() => ({
     // At home the conversation is always there, so the other column starts with the work.
     name: home || countWaiting(useMasterStore.getState().snapshot) > 0 ? 'board' : 'chat',
   }));
-  const [text, setText] = useState('');
 
   useEffect(() => {
     if (!snapshot) void load();
@@ -98,7 +112,7 @@ function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProp
   const conversation = snapshot && (
     <MasterConversation
       snapshot={snapshot}
-      onUseExample={setText}
+      onUseExample={draft.setText}
       isShownBeside={(decision) => home && (job ? decision.jobId === job.id : side === board)}
       centered={isNew}
     />
@@ -106,8 +120,7 @@ function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProp
   const composer = snapshot && (
     <MasterComposer
       snapshot={snapshot}
-      text={text}
-      onTextChange={setText}
+      draft={draft}
       context={context}
       // A phone would open its keyboard over what the user came to look at.
       autoFocus={!compact}
@@ -116,14 +129,33 @@ function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProp
   );
 
   return (
+    <>
+    {isDocked && (
+      <div
+        className={cn(
+          'relative z-10 flex h-full w-1 shrink-0 cursor-col-resize items-center justify-center transition-all duration-150',
+          isDragging
+            ? '[&>div]:bg-(--accent) [&>div]:shadow-[0_0_6px_var(--accent)]'
+            : 'hover:[&>div]:bg-(--accent) hover:[&>div]:shadow-[0_0_4px_var(--accent)]',
+        )}
+        onMouseDown={handleMouseDown}
+        onDoubleClick={handleDoubleClick}
+        role="separator"
+        aria-label={t('master.resize')}
+        data-testid="master-resize-handle"
+      >
+        <span className="absolute inset-y-0 -left-2 -right-2" />
+        <div className="pointer-events-none h-full w-px bg-(--divider) transition-all duration-150" />
+      </div>
+    )}
     <aside
       aria-label={t('master.title')}
-      style={home ? { left: leftInset } : undefined}
+      style={home ? { left: leftInset } : isDocked ? { width: Math.min(dockWidth, maxWidth) } : undefined}
       className={cn(
         'flex flex-col bg-(--chat-bg)',
         home ? 'fixed inset-y-0 right-0 z-40'
           : compact ? 'fixed inset-0 z-[60] h-[100dvh]'
-            : 'h-full w-[420px] shrink-0 border-l border-(--divider)',
+            : 'h-full shrink-0',
       )}
       data-testid="master-shell"
       data-mode={home ? 'home' : compact ? 'phone' : 'dock'}
@@ -165,7 +197,11 @@ function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProp
           <HeaderButton
             control="master.layout.toggle"
             label={t(home ? 'master.dock' : 'master.expand')}
-            onClick={() => setMode(home ? 'dock' : 'home')}
+            onClick={() => {
+              // Beside the work the one column is for talking.
+              setView({ name: home ? 'chat' : 'board' });
+              setMode(home ? 'dock' : 'home');
+            }}
             icon={home ? PanelRight : Maximize2}
             testId="master-layout-toggle"
           />
@@ -209,41 +245,41 @@ function OpenMaster({ compact, home, leftInset, openSessionId }: MasterShellProp
         </div>
       ) : (
         <>
-          {view.name !== 'notes' && view.name !== 'settings' && (
-            <div role="tablist" className="flex shrink-0 border-b border-(--divider) px-2">
-              {(['chat', 'board'] as const).map((name) => {
-                const selected = name === 'chat' ? view.name === 'chat' : view.name !== 'chat';
-                return (
-                  <button
-                    key={name}
-                    {...telemetryClickAttributes('master.view.select', 'master')}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setView({ name })}
-                    className={cn(
-                      'flex h-9 flex-1 items-center justify-center gap-1.5 border-b-2 text-xs transition-colors',
-                      PHONE_TOUCH_TARGET_HEIGHT,
-                      selected
-                        ? 'border-(--accent) font-medium text-(--text-primary)'
-                        : 'border-transparent text-(--text-muted) hover:text-(--text-primary)',
-                    )}
-                    data-testid={`master-tab-${name}`}
-                  >
-                    {t(`master.views.${name}`)}
-                    {name === 'board' && waiting > 0 && (
-                      <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-(--warning) px-1 text-[10px] font-semibold text-white">{waiting}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* Also over the notes and settings: the way back to the conversation. */}
+          <div role="tablist" className="flex shrink-0 border-b border-(--divider) px-2">
+            {(['chat', 'board'] as const).map((name) => {
+              const selected = view.name === name || (name === 'board' && view.name === 'job');
+              return (
+                <button
+                  key={name}
+                  {...telemetryClickAttributes('master.view.select', 'master')}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setView({ name })}
+                  className={cn(
+                    'flex h-9 flex-1 items-center justify-center gap-1.5 border-b-2 text-xs transition-colors',
+                    PHONE_TOUCH_TARGET_HEIGHT,
+                    selected
+                      ? 'border-(--accent) font-medium text-(--text-primary)'
+                      : 'border-transparent text-(--text-muted) hover:text-(--text-primary)',
+                  )}
+                  data-testid={`master-tab-${name}`}
+                >
+                  {t(`master.views.${name}`)}
+                  {name === 'board' && waiting > 0 && (
+                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-(--warning) px-1 text-[10px] font-semibold text-white">{waiting}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           {showsChat ? conversation : side}
           {view.name !== 'notes' && view.name !== 'settings' && composer}
         </>
       )}
     </aside>
+    </>
   );
 }
 
