@@ -77,6 +77,7 @@ import { updateProviderStateWithRetry } from '../../process-manager-side-effects
 import { getRuntimePlatform } from '@/lib/system/runtime-platform';
 import logger from '@/lib/logger';
 import { getTesseraDataPath } from '@/lib/tessera-data-dir';
+import type { TerminalTranscriptLineDecoder } from '@/lib/session/terminal-transcript-window';
 import { materializeTerminalTranscriptImage } from '@/lib/session/terminal-transcript-image-cache';
 import { fetchCodexRateLimitSnapshot } from './rate-limit-client';
 import { executeCodexAppServerRequest } from './app-server-request-client';
@@ -311,6 +312,16 @@ export class CodexAdapter implements CliProvider {
       transcriptPath: options.transcriptPath ?? null,
       environment: await getAgentEnvironment(options.userId),
     });
+  }
+
+  createTerminalTranscriptLineDecoder(sessionId: string): TerminalTranscriptLineDecoder {
+    const state = createCodexTranscriptDecoderState();
+    return {
+      decode: (line) => Promise.all(
+        decodeCodexTranscriptLine(line, state)
+          .map((event) => materializeTerminalTranscriptImage(sessionId, event)),
+      ),
+    };
   }
 
   /** Identity of the rollout file backing this session (see CliProvider). */

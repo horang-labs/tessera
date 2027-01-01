@@ -731,6 +731,8 @@ export const en: I18nMessages = {
     terminalComposerBlockedLabel: 'The terminal is waiting for an answer \u2014 reply there',
     terminalSendFailed: 'No running terminal to send to',
     terminalInputBar: {
+      expand: 'Show terminal input',
+      collapse: 'Hide terminal input',
       jumpToBottom: 'Jump to bottom',
       label: 'Terminal input',
       placeholder: 'Type into the terminal',

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { fetchSessionMessages } from '@/lib/chat/fetch-session-messages';
 import { useChatStore } from '@/stores/chat-store';
 import type { EnhancedMessage } from '@/types/chat';
 
@@ -40,15 +41,11 @@ export function useWindowedMessages(sessionId: string): WindowedMessagesResult {
         beforeBytes: String(pagination.nextBeforeBytes),
       });
 
-      const response = await fetch(
-        `/api/sessions/${sessionId}/messages?${params}`
-      );
+      const { response, result } = await fetchSessionMessages(sessionId, params);
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-
-      const result = await response.json();
 
       // Prepend older messages (atomic — safe even if WebSocket appends during fetch)
       useChatStore.getState().prependHistory(sessionId, result.messages);
