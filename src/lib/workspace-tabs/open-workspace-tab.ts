@@ -24,6 +24,8 @@ interface FileOpenOptions {
   worktreeId?: string | null;
   /** Project scope retained by the file tab even when the Session is rebound. */
   projectDir?: string | null;
+  /** Open another view even when a tab already shows the file. */
+  newTab?: boolean;
 }
 
 function resolveTargetProjectDir(
@@ -83,6 +85,7 @@ function focusOrCreateSpecialTab(
     pinExistingPreview?: boolean;
     insertAfterTabId?: string | null;
     worktreeId?: string | null;
+    newTab?: boolean;
   } = {},
 ): string {
   // #258: a file tab is about to become the active tab, and on a phone the Git
@@ -94,7 +97,7 @@ function focusOrCreateSpecialTab(
   // no tab and never reaches this at all.
   stepAsidePhoneGitPanel();
   const tabStore = useTabStore.getState();
-  const existing = tabStore.findSessionLocation(specialSessionId)
+  const existing = options.newTab ? null : tabStore.findSessionLocation(specialSessionId)
     ?? findEquivalentWorktreeFileLocation(specialSessionId);
   if (existing) {
     tabStore.setActiveTab(existing.tabId);
@@ -164,6 +167,7 @@ export function openWorkspaceFileTab(
       pinExistingPreview: true,
       insertAfterTabId: useTabStore.getState().activeTabId,
       worktreeId: options.worktreeId,
+      newTab: options.newTab,
     },
   );
   if (options.projectDir) useTabStore.getState().setTabProject(tabId, options.projectDir);

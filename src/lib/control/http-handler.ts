@@ -75,6 +75,8 @@ export function createControlHttpHandler(options: {
   showWorkspaceVideo?: (sessionId: string, surfaceId: string, path: string) => Promise<boolean>;
   descriptor: RuntimeDescriptor;
   service: ControlService;
+  /** Correct the caller from the agent conversation that sent the request. */
+  resolveCaller?: (context: ControlCallerContext, conversationId: string) => ControlCallerContext;
   captureTelemetry?: (record: ControlTelemetryRecord) => void | Promise<void>;
 }): (request: IncomingMessage, response: ServerResponse) => Promise<boolean> {
   const { descriptor, service } = options;
@@ -149,8 +151,12 @@ export function createControlHttpHandler(options: {
       `cli ${describeRequest(request.method, pathname.slice(CONTROL_ROUTE_PREFIX.length))}`,
     ));
 
-    const context = callerContext(request);
     try {
+      const conversationId = headerValue(request, 'x-tessera-caller-conversation-id')?.trim();
+      const injectedContext = callerContext(request);
+      const context = conversationId && conversationId.length <= MAX_CALLER_ID_LENGTH && options.resolveCaller
+        ? options.resolveCaller(injectedContext, conversationId)
+        : injectedContext;
       if (pathname === `${CONTROL_ROUTE_PREFIX}/open-video`) {
         requireMethod(request, 'POST');
         const { surfaceId, path } = await readJsonObject(request);
