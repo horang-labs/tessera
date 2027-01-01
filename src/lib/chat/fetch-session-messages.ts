@@ -17,7 +17,7 @@ export async function fetchSessionMessages(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`/api/sessions/${sessionId}/messages?${params}`, {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/messages?${params}`, {
         signal: controller.signal,
       });
       // The body can stall as well, so it is read under the same timeout.
