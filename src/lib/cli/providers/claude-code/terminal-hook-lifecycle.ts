@@ -168,6 +168,15 @@ export class ClaudeHookLifecycleTracker {
     state.turnEnded = false;
   }
 
+  /**
+   * Closes a turn the user interrupted. Claude sends no Stop for Escape, and an
+   * open turn would let its idle recap's SubagentStop report running again.
+   */
+  endInterruptedTurn(terminalId: string, endedAt: number): void {
+    const state = this.getOrCreate(terminalId);
+    if (!state.turnEnded) this.markTurnEnded(state, endedAt);
+  }
+
   hasWorkingSubagents(terminalId: string): boolean {
     const state = this.terminals.get(terminalId);
     return state ? rosterHasWorkingSubagent(state.subagents) : false;
@@ -215,6 +224,10 @@ export function mapClaudeHookLifecycle(
 
 export function claudeHookLifecycleHasWorkingSubagents(terminalId: string): boolean {
   return terminalHookLifecycle.hasWorkingSubagents(terminalId);
+}
+
+export function endInterruptedClaudeHookTurn(terminalId: string, endedAt: number): void {
+  terminalHookLifecycle.endInterruptedTurn(terminalId, endedAt);
 }
 
 export function reopenClaudeHookTurn(terminalId: string): void {

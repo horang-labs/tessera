@@ -603,6 +603,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         }
         set({ didHydrateActiveSession: true });
       }
+
+      // Dynamic for the same initialization cycle as the import above.
+      void import('@/lib/session/reconcile-restored-session-surfaces')
+        .then(({ reconcileRestoredSessionSurfaces }) => reconcileRestoredSessionSurfaces());
     } catch (err) {
       console.error('Failed to load projects:', err);
     }
