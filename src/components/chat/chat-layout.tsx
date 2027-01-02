@@ -747,6 +747,11 @@ export function ChatLayout() {
           <MasterShell
             compact={isCompactViewport}
             leftInset={sidebarCollapsed || viewMode === "board" ? PROJECT_STRIP_WIDTH : effectiveSidebarWidth}
+            maxDockWidth={Math.min(
+              Math.floor(viewportWidth * 0.5),
+              viewportWidth - (sidebarCollapsed ? PROJECT_STRIP_WIDTH : effectiveSidebarWidth)
+                - (gitPanelOpen ? gitPanelWidth : 0) - RIGHT_AREA_MIN_WIDTH,
+            )}
             openSessionId={activeGitTargetSessionId}
           />
         </div>

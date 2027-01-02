@@ -7,8 +7,13 @@ export type MasterMode = 'closed' | 'home' | 'dock';
 
 /** The Master's message box. */
 export const MASTER_INPUT_ID = 'master-input';
+/** Its messages, under the attribute every message list carries. */
+export const MASTER_MESSAGES_ID = 'master';
 
 const MODE_KEY = 'tessera:master-mode';
+const DOCK_WIDTH_KEY = 'tessera:master-dock-width';
+export const MASTER_DOCK_DEFAULT_WIDTH = 420;
+export const MASTER_DOCK_MIN_WIDTH = 320;
 const FIRST_LOAD_TIMEOUT_MS = 5_000;
 
 /** What had the focus before the keyboard moved it to the Master. */
@@ -22,6 +27,9 @@ interface MasterStoreState {
   unseen: boolean;
   /** The Master lies over the workspace right now. */
   coversWorkspace: boolean;
+  /** How wide the user made the docked conversation. */
+  dockWidth: number;
+  setDockWidth: (width: number) => void;
   setMode: (mode: MasterMode) => void;
   /** Make room for something the user asked to see in the workspace. */
   stepAside: () => void;
@@ -52,6 +60,11 @@ export const useMasterStore = create<MasterStoreState>()((set, get) => ({
   loadFailed: false,
   unseen: false,
   coversWorkspace: false,
+  dockWidth: MASTER_DOCK_DEFAULT_WIDTH,
+  setDockWidth: (dockWidth) => {
+    writeUiStorageItem(DOCK_WIDTH_KEY, String(dockWidth));
+    set({ dockWidth });
+  },
   stepAside: () => {
     if (get().coversWorkspace) get().setMode('closed');
   },
@@ -76,6 +89,8 @@ export const useMasterStore = create<MasterStoreState>()((set, get) => ({
   restoreMode: () => {
     const saved = readUiStorageItem(MODE_KEY);
     if (saved === 'home' || saved === 'dock') set({ mode: saved });
+    const width = Number(readUiStorageItem(DOCK_WIDTH_KEY));
+    if (width >= MASTER_DOCK_MIN_WIDTH) set({ dockWidth: width });
   },
 
   isFollowing: async (sessionId, at) => {

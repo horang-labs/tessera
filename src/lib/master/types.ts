@@ -39,9 +39,19 @@ export interface MasterEntry {
   tools?: string[];
 }
 
+/** The most one message in the app may carry. */
+export const MAX_MESSAGE_CHARS = 32_000;
+export const MAX_MESSAGE_PICTURES = 5;
+/**
+ * The API takes 5 MB of base64. Claude Code shrinks a new picture by itself but not
+ * one in the history, where a larger picture would make every later answer fail.
+ */
+export const MAX_PICTURE_BYTES = 3_700_000;
+
 export interface MasterPicture {
   /** Served at /api/master/pictures/<id>. */
   id: string;
+  /** Empty for what the user sent. */
   caption: string;
 }
 

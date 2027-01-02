@@ -78,12 +78,16 @@ function insertPlaceholderAtCursor(
 
   const cursorPos = textarea.selectionStart;
   const currentValue = textarea.value;
-  const nextValue = currentValue.slice(0, cursorPos) + placeholder + currentValue.slice(cursorPos);
+  let nextCursorPos = cursorPos + placeholder.length;
 
-  setInputValue(nextValue);
+  setInputValue((value) => {
+    // Several files added together arrive before the field shows the first marker.
+    const position = cursorPos + value.length - currentValue.length;
+    nextCursorPos = position + placeholder.length;
+    return value.slice(0, position) + placeholder + value.slice(position);
+  });
 
   requestAnimationFrame(() => {
-    const nextCursorPos = cursorPos + placeholder.length;
     textarea.setSelectionRange(nextCursorPos, nextCursorPos);
     textarea.focus();
   });

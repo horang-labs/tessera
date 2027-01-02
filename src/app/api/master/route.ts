@@ -1,9 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireAuthenticatedUserId } from '@/lib/auth/api-auth';
 import logger from '@/lib/logger';
+import { getAgentEnvironment } from '@/lib/cli/spawn-cli';
+import { formatPathForAgentDisplay } from '@/lib/filesystem/path-environment';
 import { getMasterHost, type MasterHost } from '@/lib/master/host';
+import { getKeptPicturePath, keepPicture, readSentPicture, type Picture } from '@/lib/master/pictures';
+import { MAX_MESSAGE_CHARS, MAX_MESSAGE_PICTURES } from '@/lib/master/types';
 
-const MAX_MESSAGE_CHARS = 32_000;
+const MAX_FILES = 20;
+const MAX_PATH_CHARS = 1_000;
 
 function readText(body: Record<string, unknown>, key: string): string {
   return typeof body[key] === 'string' ? body[key].trim() : '';
@@ -38,10 +43,27 @@ export function POST(request: NextRequest) {
     switch (body?.action) {
       case 'send': {
         const text = readText(body, 'text');
-        if (!text || text.length > MAX_MESSAGE_CHARS) return null;
-        await master.send(text, 'app', [], {
-          jobId: readText(body, 'jobId'), sessionId: readText(body, 'sessionId'),
-        });
+        const given = Array.isArray(body.pictures) ? body.pictures : [];
+        const files = (Array.isArray(body.files) ? body.files : []).filter((file): file is string => (
+          typeof file === 'string' && file.length <= MAX_PATH_CHARS && !/[\r\n]/.test(file)
+        )).slice(0, MAX_FILES);
+        if ((!text && !given.length && !files.length) || text.length > MAX_MESSAGE_CHARS) return null;
+        const pictures = given.length <= MAX_MESSAGE_PICTURES ? given.map(readSentPicture) : [null];
+        if (!pictures.every((picture): picture is Picture => picture !== null)) return null;
+        const environment = await getAgentEnvironment(master.userId);
+        const ids: string[] = [];
+        for (const picture of pictures) ids.push(await keepPicture(picture));
+        await master.send(
+          text,
+          'app',
+          pictures.map(({ mimeType }, index) => ({ path: getKeptPicturePath(ids[index]!), mimeType })),
+          {
+            jobId: readText(body, 'jobId'),
+            sessionId: readText(body, 'sessionId'),
+            pictures: ids.map((id) => ({ id, caption: '' })),
+            files: [...ids.map((id) => formatPathForAgentDisplay(getKeptPicturePath(id), environment)), ...files],
+          },
+        );
         return { ok: true };
       }
       case 'decide': {

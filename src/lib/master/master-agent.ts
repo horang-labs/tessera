@@ -17,7 +17,9 @@ import {
   createPiAgent,
   type PiAgent,
   type PiAssistantMessage,
+  type PiImage,
   type PiMessage,
+  type PiText,
   type PiTool,
   type PiUserMessage,
 } from './pi';
@@ -32,6 +34,7 @@ import {
 } from './store';
 import { TaskTracker, type TaskReport } from './tasks';
 import { createMasterTools } from './tools';
+import { MAX_PICTURE_BYTES } from './types';
 import type {
   MasterConfig,
   MasterEntry,
@@ -40,6 +43,7 @@ import type {
   MasterJobView,
   MasterNote,
   MasterNotice,
+  MasterPicture,
   MasterServerMessage,
   MasterSnapshot,
   MasterState,
@@ -58,6 +62,8 @@ const MAX_STEPS = 80;
 const MAX_UNATTENDED_RUNS = 30;
 const COMPACT_ABOVE_TOKENS = 120_000;
 const KEEP_MESSAGES = 12;
+/** Earlier pictures the Master still sees when the user comes back to them. */
+const MAX_RECENT_PICTURES = 5;
 const MAX_EVENT_CHARS = 8_000;
 const SILENT = '[silent]';
 /** An answer given along with one of these only says what is being done. */
@@ -90,6 +96,10 @@ export interface MasterMessageContext {
   sessionId?: string;
   /** The relayed message they reply to. */
   relayId?: string;
+  /** Pictures shown with their message. */
+  pictures?: MasterPicture[];
+  /** Files that came with it, as the agents see them. */
+  files?: string[];
 }
 
 const NO_MESSENGER: MasterMessenger = {
@@ -266,7 +276,13 @@ export class MasterAgent {
     const open = context.sessionId ? getSession(context.sessionId) : undefined;
     const relayed = this.store.data.entries.find((entry) => entry.relay && entry.id === context.relayId);
     const about = job?.title ?? relayed?.about;
-    this.addEntry({ kind: 'user', text, surface, ...(about ? { about } : {}) });
+    this.addEntry({
+      kind: 'user',
+      text,
+      surface,
+      ...(about ? { about } : {}),
+      ...(context.pictures?.length ? { pictures: context.pictures } : {}),
+    });
     this.enqueue({
       kind: 'user',
       surface,
@@ -275,7 +291,8 @@ export class MasterAgent {
         ...(job ? [`[About the job "${job.title}" (${job.id})]`] : []),
         ...(relayed ? [`[In reply to the relayed message ${relayed.id}; read it with read_relayed]`] : []),
         ...(open ? [`[The user has the Session "${open.title}" (${open.id}) of Project ${getProject(open.project_id)?.display_name ?? open.project_id} open]`] : []),
-        text,
+        ...(text ? [text] : []),
+        ...(context.files ?? []).map((file) => `[Attached file: ${file}]`),
       ].join('\n'),
       ...(images.length > 0 ? { images } : {}),
     });
@@ -601,7 +618,7 @@ export class MasterAgent {
     const last = messages.at(-1);
     if (state && last && Array.isArray(last.content)) last.content.push({ type: 'text', text: state });
     const agent = createPiAgent({
-      messages: [...data.messages],
+      messages: await withRecentPictures(data.messages),
       tools: this.tools,
       streamFn: createClaudeStreamFn(async () => ({
         userId: this.userId,
@@ -760,7 +777,7 @@ export class MasterAgent {
         effort: 'low',
         systemPrompt: buildMasterPrompt(data.notes),
         messages: [
-          ...data.messages,
+          ...await withRecentPictures(data.messages),
           { role: 'user', content: COMPACT_INSTRUCTION, timestamp: Date.now() },
         ],
         // The API refuses a history with tool calls when no tools are declared.
@@ -816,19 +833,38 @@ async function toUserMessage(input: MasterInput): Promise<PiUserMessage> {
   const text = input.kind === 'event'
     ? `[From Tessera, ${when}]\n${input.text}`
     : `[From the user, ${when}, ${input.surface === 'telegram' ? 'Telegram' : 'Tessera app'}]\n${input.text}`;
-  const images = (await Promise.all((input.images ?? []).map(async (image) => {
-    const data = await readFile(image.path).catch(() => null);
-    return data ? [{ type: 'image' as const, data: data.toString('base64'), mimeType: image.mimeType }] : [];
-  }))).flat();
   return {
     role: 'user',
-    content: [{ type: 'text', text }, ...images],
+    content: [{ type: 'text', text }, ...await readImages(input.images ?? [])],
     timestamp: input.at,
     inputId: input.id,
+    ...(input.images?.length ? { pictures: input.images } : {}),
   };
 }
 
-/** Pictures are looked at once; the saved file's path stays in the text. */
+async function readImages(images: NonNullable<MasterInput['images']>): Promise<PiImage[]> {
+  return (await Promise.all(images.map(async (image) => {
+    const data = await readFile(image.path).catch(() => null);
+    return data && data.length <= MAX_PICTURE_BYTES ? [{ type: 'image' as const, data: data.toString('base64'), mimeType: image.mimeType }] : [];
+  }))).flat();
+}
+
+/** The conversation as the model reads it, with the newest pictures put back in. */
+async function withRecentPictures(messages: readonly PiMessage[]): Promise<PiMessage[]> {
+  let left = MAX_RECENT_PICTURES;
+  const seen: PiMessage[] = [];
+  for (const message of [...messages].reverse()) {
+    const wanted = message.role === 'user' && Array.isArray(message.content) && left > 0
+      ? message.pictures?.slice(-left) ?? [] : [];
+    left -= wanted.length;
+    seen.push(wanted.length > 0 && message.role === 'user'
+      ? { ...message, content: [...message.content as PiText[], ...await readImages(wanted)] }
+      : message);
+  }
+  return seen.reverse();
+}
+
+/** Only the files' paths are saved with the conversation. */
 function withoutImages(message: PiMessage): PiMessage {
   return message.role === 'user' && Array.isArray(message.content)
     && message.content.some((block) => block.type === 'image')

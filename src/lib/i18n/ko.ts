@@ -1837,6 +1837,8 @@ export const ko: I18nMessages = {
     send: '보내기',
     stop: '멈추기',
     sendFailed: '메시지를 보내지 못했습니다.',
+    pictureGone: '보관 기간이 지나 볼 수 없는 사진이에요.',
+    resize: '마스터 칸 너비 조절',
     loadFailed: '마스터에 연결하지 못했습니다.',
     retry: '다시 시도',
     model: '모델',
